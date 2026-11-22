@@ -76,7 +76,15 @@ APP5_OBJS    := $(patsubst %.c, $(BUILD_DIR)/%.o, $(APP5_SRCS))
 APP5_LIBS    := $(LIB_CIVET_OBJS) $(LIB_61850)
 APP5_LDFLAGS := -lpthread -llua -lm -lc
 
-TARGETS := $(APP1_NAME) $(APP2_NAME) $(APP3_NAME) $(APP4_NAME) $(APP5_NAME)
+# --- App 6: Aplicação Real-Time com acesso Ethernet e SHM ---
+APP6_NAME    := $(BIN_DIR)/goose_subscrib
+APP6_SRCS    := $(wildcard apps/goose_subscrib/*.c)
+APP6_OBJS    := $(patsubst %.c, $(BUILD_DIR)/%.o, $(APP6_SRCS))
+APP6_LIBS    := $(LIB_61850)
+APP6_LDFLAGS := -lpthread -llua -lm -lc
+
+TARGETS := $(APP1_NAME) $(APP2_NAME) $(APP3_NAME) $(APP4_NAME) $(APP5_NAME) $(APP6_NAME)
+
 
 # ==============================================================================
 # 4. REGRAS PRINCIPAIS DE COMPILAÇÃO
@@ -122,6 +130,13 @@ $(APP4_NAME): $(APP4_LIBS) $(APP4_OBJS)
 $(APP5_NAME): $(APP5_LIBS) $(APP5_OBJS)
 	@mkdir -p $(@D)
 	$(CC) $(APP5_OBJS) $(APP5_LIBS) -o $@ $(APP5_LDFLAGS)
+	chmod 755 $@
+	sudo setcap $(CAPS_RT) $@
+
+# Compilação e aplicação de capabilities no App 6
+$(APP6_NAME): $(APP6_LIBS) $(APP6_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(APP6_OBJS) $(APP6_LIBS) -o $@ $(APP6_LDFLAGS)
 	chmod 755 $@
 	sudo setcap $(CAPS_RT) $@
 
