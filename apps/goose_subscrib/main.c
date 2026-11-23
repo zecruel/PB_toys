@@ -39,14 +39,13 @@
 #include "lauxlib.h"
 #include "lualib.h"
 
-#define MAX_STREAMS 100
-#define MAX_DS 32
-#define BUF_SIZE 1000
+#define MAX_GOOSE_DS 32
+#define GOOSE_BUF_SIZE 1000
 
 struct goose_value {
   uint32_t st_num;
   struct timespec t;
-  uint8_t ds[MAX_DS];
+  uint8_t ds[MAX_GOOSE_DS];
 };
 
 struct goose_stream{
@@ -55,10 +54,11 @@ struct goose_stream{
   int AppId;
   int ds_size;
   int32_t pos;
-  struct goose_value data[BUF_SIZE];
+  struct goose_value data[GOOSE_BUF_SIZE];
 };
 
 static bool running = true;
+static int init = 0;
 
 void sigint_handler(int signalId)
 {
@@ -76,7 +76,7 @@ gooseListener(GooseSubscriber subscriber, void* parameter)
   if (st_num != stream->data[pos].st_num){
     pthread_mutex_lock(&stream->mutex);
     pos++;
-    if(pos >= BUF_SIZE) pos = 0;
+    if(pos >= GOOSE_BUF_SIZE) pos = 0;
     stream->pos = pos;
     stream->data[pos].st_num = st_num;
     clock_gettime(CLOCK_REALTIME, &(stream->data[pos].t)); 
@@ -104,7 +104,8 @@ gooseListener(GooseSubscriber subscriber, void* parameter)
       printf("%d,", stream->data[pos].ds[i]);
     }
     printf("%ld.%d\n", stream->data[pos].t.tv_sec, stream->data[pos].t.tv_nsec); 
-    pthread_cond_broadcast(&stream->cond);
+    if (init) pthread_cond_broadcast(&stream->cond);
+    else init = 1;
     pthread_mutex_unlock(&stream->mutex);
 
   }
