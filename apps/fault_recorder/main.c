@@ -21,6 +21,9 @@ gcc emb_server.c civetweb.c -I. -Iinclude -Llib -DNO_SSL -llua -lm -o emb_server
 #include <unistd.h>
 #include <fcntl.h>
 
+#include <pthread.h>
+#include "hal_thread.h"
+#include <signal.h>
 
 
 #define DOCUMENT_ROOT "."
@@ -37,6 +40,25 @@ volatile int exitNow = 0;
 
 #define MAX_SV 100
 #define MAX_DS 20
+
+#define MAX_GOOSE 100
+#define MAX_GOOSE_DS 32
+#define GOOSE_BUF_SIZE 1000
+
+struct goose_value {
+  uint32_t st_num;
+  struct timespec t;
+  uint8_t ds[MAX_GOOSE_DS];
+};
+
+struct goose_stream{
+  pthread_mutex_t mutex;
+  pthread_cond_t cond;
+  int AppId;
+  int ds_size;
+  int32_t pos;
+  struct goose_value data[GOOSE_BUF_SIZE];
+};
 
 
 struct SV_stream{
@@ -61,9 +83,21 @@ typedef struct {
 int streams_len = 0;
 struct SV_stream streams[MAX_SV];
 
+int gooses_len = 0;
+struct goose_stream * gooses[MAX_GOOSE];
+
 lua_State *L;
 
-
+int num_analog = 0;
+int num_digital = 0;
+int buf_s = 2;
+int total_samples = 9600;
+double sample_rate = 4800.0;
+double **analog_matrix = NULL;
+struct timespec first_sample;
+struct timespec trigger;
+int *num_events_per_channel = NULL; 
+DigitalEvent **digital_events = NULL; 
 /* ------------------------------------------------------------------------- */
 /* STRING DO SCRIPT LUA (C89) - INTEGRADO COM TABELA EXTERNA DE CONFIGURAÇÃO */
 /* ------------------------------------------------------------------------- */
@@ -165,6 +199,13 @@ const char* lua_comtrade_script =
 "    print(\"\\n[LUA] Arquivos COMTRADE salvos com sucesso: \" .. sufixo_tempo .. \".cfg/.dat\")\n"
 "end\n";
 
+static bool running = true;
+
+void sigint_handler(int signalId)
+{
+  running = 0;
+}
+
 void c_export_comtrade(lua_State *L, 
                         struct timespec start_time, 
                         double **analog_matrix, int num_analog_channels,
@@ -213,7 +254,43 @@ void c_export_comtrade(lua_State *L,
         lua_pop(L, 1);
     }
 }
+void record (){
 
+	for(int i = 0; i < streams_len; i++){
+	  if(i > 0) {/*mg_printf(conn, ",");*/}
+    int32_t pos = *(streams[i].pos);
+		for(int j = 0; j < streams[i].ds_size; j++){
+      for(int k = 0; k < streams[i].buf_max; k++){
+        int buf_pos = pos + k;
+        if (buf_pos < 0) buf_pos += streams[i].buf_max;
+        if (!(buf_pos < streams[i].buf_max)) buf_pos -= streams[i].buf_max;
+        int idx = buf_pos * streams[i].ds_size + j;
+        /* construct analog matrix in memory */
+        analog_matrix[j][k] = 0.001 * streams[i].data[idx];
+      }
+    }
+  }
+  num_events_per_channel[0] = 2;
+  num_events_per_channel[1] = 2;
+  digital_events[0][0].sample_idx = 1;   digital_events[0][0].value = 0;
+  digital_events[0][1].sample_idx = 450; digital_events[0][1].value = 1;
+
+  digital_events[1][0].sample_idx = 1;   digital_events[1][0].value = 1;
+  digital_events[1][1].sample_idx = 600; digital_events[1][1].value = 0;
+
+  struct timespec tempo_disparo;
+  tempo_disparo.tv_sec = 1774831200; 
+  tempo_disparo.tv_nsec = 0;
+  /* Captura o tempo real da máquina em sistemas POSIX (Linux/macOS) */
+  if (clock_gettime(CLOCK_REALTIME, &tempo_disparo) == -1) {
+  tempo_disparo.tv_sec = time(NULL);
+  tempo_disparo.tv_nsec = 0;
+}
+  c_export_comtrade(L, tempo_disparo, analog_matrix, num_analog, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
+
+
+
+}
 int save_capture(/*struct mg_connection *conn, void *cbdata */) {
 
   
@@ -479,73 +556,41 @@ int main(int argc, char *argv[]) {
     return 1; /* error */
   }
 	lua_pop(L, 1);
-  printf("top stack = %d\n", lua_gettop(L));
 
 
-	// while (!exitNow) {
-		sleep(1);
-	// }
+ /* shared memory config */
+    int oflags = O_RDONLY;
+    char name[40] = "/goose_subs.teste";
+    //memset(streams[streams_len].name, 0, 25);
+    //strncpy(streams[streams_len].name, lua_tostring(L, -2), 25);
+    //strncat(name, streams[streams_len].name, 25);
+    int fd = shm_open(name, O_RDWR, 0666 );
+    if (fd >= 0) {
+      gooses[gooses_len] = (struct goose_stream *) mmap(NULL, sizeof(struct goose_stream),
+        PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+      
+      gooses_len++;
+    }
 
-    int i, j, k, s;
-    int num_analog = 8;  /* Combinando com o config_canais.lua */
-    int num_digital = 2; /* Combinando com o config_canais.lua */
-    int total_samples = 9600;
-    double sample_rate = 4800.0;
+    int i;
+    num_analog = 8;  /* Combinando com o config_canais.lua */
+    num_digital = 2; /* Combinando com o config_canais.lua */
+    buf_s = 2;
+    sample_rate = 4800.0;
+    total_samples = buf_s * sample_rate;
 
-    /* Aloca e preenche canais Analógicos (VA, VB, VC) */
-    double **analog_matrix = (double **)malloc(num_analog * sizeof(double *));
+    /* Aloca canais Analógicos */
+    analog_matrix = (double **)malloc(num_analog * sizeof(double *));
     for (i = 0; i < num_analog; i++) {
         analog_matrix[i] = (double *)malloc(total_samples * sizeof(double));
-        // double phase = i * (2.0 * M_PI / 3.0);
-        // for (s = 0; s < total_samples; s++) {
-        //     analog_matrix[i][s] = 120.0 * sin(2.0 * M_PI * 60.0 * ((double)s / sample_rate) - phase);
-        // }
     }
 
-	for(int i = 0; i < streams_len; i++){
-	  if(i > 0) {/*mg_printf(conn, ",");*/}
-    int32_t pos = *(streams[i].pos);
-	  //mg_printf(conn, "\"%s\":{\"pos\": %d, \"data\":[", streams[i].name, pos);
-		for(int j = 0; j < streams[i].ds_size; j++){
-	    // if(j > 0) mg_printf(conn, ",");
-	    // mg_printf(conn, "[");
-      for(int k = 0; k < streams[i].buf_max; k++){
-	      // if(k > 0) mg_printf(conn, ",");
-        int buf_pos = pos + k;
-        if (buf_pos < 0) buf_pos += streams[i].buf_max;
-        if (!(buf_pos < streams[i].buf_max)) buf_pos -= streams[i].buf_max;
-        int idx = buf_pos * streams[i].ds_size + j;
-        // int32_t data = streams[i].data[idx];
-        analog_matrix[j][k] = 0.001 * streams[i].data[idx];
-        // mg_printf(conn, "%d", data);
-      }
-
-
-	    // mg_printf(conn, "]");
-    }
-    
-	  // mg_printf(conn, "]}");
-  }
     /* Configura Eventos Digitais Esparsos */
-    int num_events_per_channel[] = { 2, 2 }; 
-    DigitalEvent **digital_events = (DigitalEvent **)malloc(num_digital * sizeof(DigitalEvent *));
-    
-    digital_events[0] = (DigitalEvent *)malloc(2 * sizeof(DigitalEvent));
-    digital_events[0][0].sample_idx = 1;   digital_events[0][0].value = 0;
-    digital_events[0][1].sample_idx = 450; digital_events[0][1].value = 1;
-
-    digital_events[1] = (DigitalEvent *)malloc(2 * sizeof(DigitalEvent));
-    digital_events[1][0].sample_idx = 1;   digital_events[1][0].value = 1;
-    digital_events[1][1].sample_idx = 600; digital_events[1][1].value = 0;
-
-    struct timespec tempo_disparo;
-    tempo_disparo.tv_sec = 1774831200; 
-    tempo_disparo.tv_nsec = 0;
-/* Captura o tempo real da máquina em sistemas POSIX (Linux/macOS) */
-if (clock_gettime(CLOCK_REALTIME, &tempo_disparo) == -1) {
-tempo_disparo.tv_sec = time(NULL);
-tempo_disparo.tv_nsec = 0;
-}
+    num_events_per_channel = (int *)malloc(num_digital * sizeof(int)); 
+    digital_events = (DigitalEvent **)malloc(num_digital * sizeof(DigitalEvent *));
+    for (i = 0; i < num_digital; i++) {
+      digital_events[i] = (DigitalEvent *)malloc(GOOSE_BUF_SIZE * sizeof(DigitalEvent));
+    }
     /* 1. Executa ANTES o arquivo de configuração para injetar a tabela 'canais_config' */
     printf("Carregando mapa de canais do arquivo externo...\n");
     if (luaL_dofile(L, "config_canais.lua") != LUA_OK) {
@@ -553,8 +598,19 @@ tempo_disparo.tv_nsec = 0;
         lua_pop(L, 1);
     }
     /* 3. Exporta */
-    c_export_comtrade(L, tempo_disparo, analog_matrix, num_analog, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
+    //signal(SIGINT, sigint_handler);
 
+    //while (running) {
+      //Thread_sleep(100);
+    //}
+    pthread_mutex_lock(&(gooses[0]->mutex));
+    printf("pos=%d\n", gooses[0]->pos); 
+    int32_t last_pos = gooses[0]->pos; 
+    while (last_pos == gooses[0]->pos) {
+        pthread_cond_wait(&(gooses[0]->cond), &(gooses[0]->mutex));
+    }
+    pthread_mutex_unlock(&(gooses[0]->mutex));
+    record();
     for (i = 0; i < num_analog; i++) free(analog_matrix[i]);
     free(analog_matrix);
     for (i = 0; i < num_digital; i++) free(digital_events[i]);
