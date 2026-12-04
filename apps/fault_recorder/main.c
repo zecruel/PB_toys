@@ -201,6 +201,134 @@ const char* lua_comtrade_script =
 
 static bool running = true;
 
+
+#if(0)
+
+//#include <time.h>
+//#include <stdint.h>
+
+int find_buffer_position(struct goose_stream *stream, struct timespec trigger_time, uint32_t millis) {
+    // Calcular o tempo inicial do intervalo
+    struct timespec start_time = trigger_time;
+    start_time.tv_nsec -= millis * 1000000;
+    
+    // Ajustar se nanosegundos ficarem negativos
+    while (start_time.tv_nsec < 0) {
+        start_time.tv_sec -= 1;
+        start_time.tv_nsec += 1000000000;
+    }
+    
+    // Se o buffer estiver vazio, retornar posição atual
+    if (stream->pos <= 0) {
+        return stream->pos;
+    }
+    
+    // Buscar no buffer circular
+    int count = (stream->pos <= 0) ? 0 : 
+                (stream->pos < GOOSE_BUF_SIZE) ? stream->pos : GOOSE_BUF_SIZE;
+    
+    // Percorrer do mais recente ao mais antigo
+    for (int i = 0; i < count; i++) {
+        // Calcular índice correto no buffer circular
+        int index = (stream->pos - 1 - i + GOOSE_BUF_SIZE) % GOOSE_BUF_SIZE;
+        
+        struct timespec *data_time = &stream->data[index].t;
+        
+        // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
+        if (timespec_ge(data_time, &start_time) &&  // data_time >= start_time
+            timespec_le(data_time, &trigger_time)) { // data_time <= trigger_time
+            return index;
+        }
+    }
+    
+    // Se não encontrar, retornar posição atual
+    return stream->pos;
+}
+
+// Funções auxiliares para comparação de timespec
+int timespec_ge(const struct timespec *a, const struct timespec *b) {
+    if (a->tv_sec > b->tv_sec) return 1;
+    if (a->tv_sec < b->tv_sec) return 0;
+    return a->tv_nsec >= b->tv_nsec;
+}
+
+int timespec_le(const struct timespec *a, const struct timespec *b) {
+    if (a->tv_sec < b->tv_sec) return 1;
+    if (a->tv_sec > b->tv_sec) return 0;
+    return a->tv_nsec <= b->tv_nsec;
+}
+
+
+
+#include <time.h>
+#include <stdint.h>
+
+#endif
+
+int find_buffer_position(struct goose_stream *stream, struct timespec trigger_time, uint32_t millis) {
+    // Calcular o tempo inicial do intervalo
+    struct timespec start_time = trigger_time;
+    start_time.tv_nsec -= millis * 1000000;
+    
+    // Ajustar se nanosegundos ficarem negativos
+    while (start_time.tv_nsec < 0) {
+        start_time.tv_sec -= 1;
+        start_time.tv_nsec += 1000000000;
+    }
+    
+    // Se o buffer estiver vazio, retornar posição atual
+    if (stream->pos <= 0) {
+        return stream->pos;
+    }
+    
+    // Buscar no buffer circular - ordem cronológica (mais recente primeiro)
+    int count = (stream->pos < GOOSE_BUF_SIZE) ? stream->pos : GOOSE_BUF_SIZE;
+    
+    // Percorrer do mais recente ao mais antigo
+    for (int i = 0; i < count; i++) {
+        // Calcular índice correto no buffer circular
+        int index = (stream->pos - 1 - i + GOOSE_BUF_SIZE) % GOOSE_BUF_SIZE;
+        
+        struct timespec *data_time = &stream->data[index].t;
+        
+        // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
+        if (timespec_ge(data_time, &start_time) &&  // data_time >= start_time
+            timespec_le(data_time, &trigger_time)) { // data_time <= trigger_time
+            return index;
+        }
+        
+        // Otimização: se data_time < start_time, paramos (já passamos do intervalo)
+        if (timespec_lt(data_time, &start_time)) {
+            break;
+        }
+    }
+    
+    // Se não encontrar, retornar posição atual
+    return stream->pos;
+}
+
+// Funções auxiliares para comparação de timespec
+int timespec_ge(const struct timespec *a, const struct timespec *b) {
+    if (a->tv_sec > b->tv_sec) return 1;
+    if (a->tv_sec < b->tv_sec) return 0;
+    return a->tv_nsec >= b->tv_nsec;
+}
+
+int timespec_le(const struct timespec *a, const struct timespec *b) {
+    if (a->tv_sec < b->tv_sec) return 1;
+    if (a->tv_sec > b->tv_sec) return 0;
+    return a->tv_nsec <= b->tv_nsec;
+}
+
+int timespec_lt(const struct timespec *a, const struct timespec *b) {
+    if (a->tv_sec < b->tv_sec) return 1;
+    if (a->tv_sec > b->tv_sec) return 0;
+    return a->tv_nsec < b->tv_nsec;
+}
+
+
+
+
 void sigint_handler(int signalId)
 {
   running = 0;
@@ -283,9 +411,9 @@ void record (){
   tempo_disparo.tv_nsec = 0;
   /* Captura o tempo real da máquina em sistemas POSIX (Linux/macOS) */
   if (clock_gettime(CLOCK_REALTIME, &tempo_disparo) == -1) {
-  tempo_disparo.tv_sec = time(NULL);
-  tempo_disparo.tv_nsec = 0;
-}
+    tempo_disparo.tv_sec = time(NULL);
+    tempo_disparo.tv_nsec = 0;
+  }
   c_export_comtrade(L, tempo_disparo, analog_matrix, num_analog, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
 
 
