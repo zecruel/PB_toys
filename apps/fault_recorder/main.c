@@ -54,6 +54,7 @@ struct goose_value {
 struct goose_stream{
   pthread_mutex_t mutex;
   pthread_cond_t cond;
+  uint32_t flags;
   int AppId;
   int ds_size;
   int32_t pos;
@@ -199,71 +200,13 @@ const char* lua_comtrade_script =
 "    print(\"\\n[LUA] Arquivos COMTRADE salvos com sucesso: \" .. sufixo_tempo .. \".cfg/.dat\")\n"
 "end\n";
 
-static bool running = true;
+static int running = 1, recording = 0;
 
-
-#if(0)
-
-//#include <time.h>
-//#include <stdint.h>
-
-int find_buffer_position(struct goose_stream *stream, struct timespec trigger_time, uint32_t millis) {
-    // Calcular o tempo inicial do intervalo
-    struct timespec start_time = trigger_time;
-    start_time.tv_nsec -= millis * 1000000;
-    
-    // Ajustar se nanosegundos ficarem negativos
-    while (start_time.tv_nsec < 0) {
-        start_time.tv_sec -= 1;
-        start_time.tv_nsec += 1000000000;
-    }
-    
-    // Se o buffer estiver vazio, retornar posição atual
-    if (stream->pos <= 0) {
-        return stream->pos;
-    }
-    
-    // Buscar no buffer circular
-    int count = (stream->pos <= 0) ? 0 : 
-                (stream->pos < GOOSE_BUF_SIZE) ? stream->pos : GOOSE_BUF_SIZE;
-    
-    // Percorrer do mais recente ao mais antigo
-    for (int i = 0; i < count; i++) {
-        // Calcular índice correto no buffer circular
-        int index = (stream->pos - 1 - i + GOOSE_BUF_SIZE) % GOOSE_BUF_SIZE;
-        
-        struct timespec *data_time = &stream->data[index].t;
-        
-        // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
-        if (timespec_ge(data_time, &start_time) &&  // data_time >= start_time
-            timespec_le(data_time, &trigger_time)) { // data_time <= trigger_time
-            return index;
-        }
-    }
-    
-    // Se não encontrar, retornar posição atual
-    return stream->pos;
-}
-
-// Funções auxiliares para comparação de timespec
-int timespec_ge(const struct timespec *a, const struct timespec *b) {
-    if (a->tv_sec > b->tv_sec) return 1;
-    if (a->tv_sec < b->tv_sec) return 0;
-    return a->tv_nsec >= b->tv_nsec;
-}
-
-int timespec_le(const struct timespec *a, const struct timespec *b) {
+int timespec_lt(const struct timespec *a, const struct timespec *b) {
     if (a->tv_sec < b->tv_sec) return 1;
     if (a->tv_sec > b->tv_sec) return 0;
-    return a->tv_nsec <= b->tv_nsec;
+    return a->tv_nsec < b->tv_nsec;
 }
-
-
-
-#include <time.h>
-#include <stdint.h>
-
-#endif
 
 int find_buffer_position(struct goose_stream *stream, struct timespec trigger_time, uint32_t millis) {
     // Calcular o tempo inicial do intervalo
@@ -274,29 +217,21 @@ int find_buffer_position(struct goose_stream *stream, struct timespec trigger_ti
     while (start_time.tv_nsec < 0) {
         start_time.tv_sec -= 1;
         start_time.tv_nsec += 1000000000;
-    }
-    
-    // Se o buffer estiver vazio, retornar posição atual
-    if (stream->pos <= 0) {
-        return stream->pos;
     }
     
     // Buscar no buffer circular - ordem cronológica (mais recente primeiro)
-    int count = (stream->pos < GOOSE_BUF_SIZE) ? stream->pos : GOOSE_BUF_SIZE;
+    int index = stream->pos;
     
     // Percorrer do mais recente ao mais antigo
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < GOOSE_BUF_SIZE; i++) {
         // Calcular índice correto no buffer circular
-        int index = (stream->pos - 1 - i + GOOSE_BUF_SIZE) % GOOSE_BUF_SIZE;
+        index = stream->pos - i;
         
+        if (index < 0) index += GOOSE_BUF_SIZE;
+        if (!(index < GOOSE_BUF_SIZE)) index -= GOOSE_BUF_SIZE;
         struct timespec *data_time = &stream->data[index].t;
         
         // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
-        if (timespec_ge(data_time, &start_time) &&  // data_time >= start_time
-            timespec_le(data_time, &trigger_time)) { // data_time <= trigger_time
-            return index;
-        }
-        
         // Otimização: se data_time < start_time, paramos (já passamos do intervalo)
         if (timespec_lt(data_time, &start_time)) {
             break;
@@ -304,27 +239,10 @@ int find_buffer_position(struct goose_stream *stream, struct timespec trigger_ti
     }
     
     // Se não encontrar, retornar posição atual
-    return stream->pos;
+    return index;
 }
 
-// Funções auxiliares para comparação de timespec
-int timespec_ge(const struct timespec *a, const struct timespec *b) {
-    if (a->tv_sec > b->tv_sec) return 1;
-    if (a->tv_sec < b->tv_sec) return 0;
-    return a->tv_nsec >= b->tv_nsec;
-}
 
-int timespec_le(const struct timespec *a, const struct timespec *b) {
-    if (a->tv_sec < b->tv_sec) return 1;
-    if (a->tv_sec > b->tv_sec) return 0;
-    return a->tv_nsec <= b->tv_nsec;
-}
-
-int timespec_lt(const struct timespec *a, const struct timespec *b) {
-    if (a->tv_sec < b->tv_sec) return 1;
-    if (a->tv_sec > b->tv_sec) return 0;
-    return a->tv_nsec < b->tv_nsec;
-}
 
 
 
@@ -533,7 +451,33 @@ int PostResponser(/*struct mg_connection *conn, void *cbdata*/) {
 	return 1;
 }
 
-
+void * pthread_task(void * argument) {
+  struct goose_stream * stream = (struct goose_stream *) argument;
+  pthread_mutex_lock(&(stream->mutex));
+  printf("pos=%d\n", stream->pos); 
+  int32_t last_pos = stream->pos; 
+  while (last_pos == stream->pos && running) {
+    pthread_cond_wait(&(stream->cond), &(stream->mutex));
+    if (!running) {
+      pthread_mutex_unlock(&(stream->mutex));
+      return (void*)"Done!";
+    }
+    else if (recording) {
+      last_pos = stream->pos; /* ignore signal if in waiting to end recording */
+    }
+    else if (last_pos != stream->pos) {
+      last_pos = stream->pos;
+      for (int i = 0; i < MAX_GOOSE_DS; i++) {
+        if (stream->data->ds[i]) {
+          break;
+        }
+      }
+    }
+  }
+  pthread_mutex_unlock(&(stream->mutex));
+  //record();
+  return (void*)"Done!";
+}
 /* Aux function for qsort */
 int comp_asc(const void *a, const void *b) {
     int val_a = *(int *)a;
@@ -731,6 +675,14 @@ int main(int argc, char *argv[]) {
     //while (running) {
       //Thread_sleep(100);
     //}
+    pthread_t thread;
+
+    int retcode = pthread_create(&thread, NULL, pthread_task, (void*)&gooses[0]);
+
+    if (retcode != 0){
+      printf("Failed to create pthread. retcode = %i: %s\n", retcode, strerror(retcode));
+    }
+/*
     pthread_mutex_lock(&(gooses[0]->mutex));
     printf("pos=%d\n", gooses[0]->pos); 
     int32_t last_pos = gooses[0]->pos; 
@@ -739,6 +691,13 @@ int main(int argc, char *argv[]) {
     }
     pthread_mutex_unlock(&(gooses[0]->mutex));
     record();
+*/
+  printf("Waiting for signal...\n");
+  pause(); // Suspend program execution until a signal arrives
+  printf("Program resumed after signal.\n");
+    const char * return_message;
+    retcode = pthread_join(thread, (void**)&return_message);
+
     for (i = 0; i < num_analog; i++) free(analog_matrix[i]);
     free(analog_matrix);
     for (i = 0; i < num_digital; i++) free(digital_events[i]);
