@@ -73,7 +73,7 @@ APP4_LDFLAGS := -lpthread -llua -lm -lc
 APP5_NAME    := $(BIN_DIR)/fault_recorder
 APP5_SRCS    := $(wildcard apps/fault_recorder/*.c)
 APP5_OBJS    := $(patsubst %.c, $(BUILD_DIR)/%.o, $(APP5_SRCS))
-APP5_LIBS    := $(LIB_CIVET_OBJS) $(LIB_61850)
+APP5_LIBS    := $(LIB_TIMING_OBJS) $(LIB_61850)
 APP5_LDFLAGS := -lpthread -llua -lm -lc
 
 # --- App 6: Aplicação Real-Time com acesso Ethernet e SHM ---
