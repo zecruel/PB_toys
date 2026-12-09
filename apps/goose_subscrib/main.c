@@ -51,6 +51,7 @@ struct goose_value {
 struct goose_stream{
   pthread_mutex_t mutex;
   pthread_cond_t cond;
+  uint32_t flags;
   int AppId;
   int ds_size;
   int32_t pos;
@@ -124,7 +125,9 @@ int main (int argc, char** argv){
   pthread_mutexattr_init(&mattr);
   pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED);
   pthread_mutex_init(&test->mutex, &mattr);
-
+  /* init stream flags */
+  test->flags = 0;
+  
   pthread_condattr_t cattr;
   pthread_condattr_init(&cattr);
   pthread_condattr_setpshared(&cattr, PTHREAD_PROCESS_SHARED);
