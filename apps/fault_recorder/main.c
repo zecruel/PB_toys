@@ -114,7 +114,8 @@ const char* lua_comtrade_script =
 "  local msec_fim = math.floor(timestamp_final_ms % 1000)\n"
 "  local str_data_ini = string.format(\"%02d/%02d/%04d,%02d:%02d:%02d.%06d\", t.day, t.month, t.year, t.hour, t.min, t.sec, msec * 1000)\n"
 "  local str_data_fim = string.format(\"%02d/%02d/%04d,%02d:%02d:%02d.%06d\", t_fim.day, t_fim.month, t_fim.year, t_fim.hour, t_fim.min, t_fim.sec, msec_fim * 1000)\n"
-"  local num_analog = #analogicos\n"
+"  --local num_analog = #analogicos\n"
+"  local num_analog, _ = canais_analog:size()\n"
 "  local num_digital = #digitais_transicoes\n"
 "  \n"
 "  -- Recupera metadados da tabela de configuracao lida anteriormente ou cria fallback\n"
@@ -124,12 +125,16 @@ const char* lua_comtrade_script =
 "  \n"
 "  local analog_cfg = {}\n"
 "  local fatores = {}\n"
+"  local get = canais_analog.get\n"
 "  for i = 1, num_analog do\n"
-"    local canal = analogicos[i]\n"
-"    local min_val = canal[1] or 0.0\n"
-"    local max_val = canal[1] or 0.0\n"
+"    --local canal = analogicos[i]\n"
+"    --local min_val = canal[1] or 0.0\n"
+"    --local max_val = canal[1] or 0.0\n"
+"    local min_val = get(canais_analog, i, 1)\n"
+"    local max_val = get(canais_analog, i, 1)\n"
 "    for s = 1, total_amostras do\n"
-"      local v = canal[s] or 0.0\n"
+"      --local v = canal[s] or 0.0\n"
+"      local v = get(canais_analog, i, s)\n"
 "      if v < min_val then min_val = v end\n"
 "      if v > max_val then max_val = v end\n"
 "    end\n"
@@ -178,7 +183,8 @@ const char* lua_comtrade_script =
 "    local tempo_offset_us = math.floor(((s - 1) / frequencia_amostragem) * 1000000)\n"
 "    f_dat:write(string.pack(\"<I4I4\", s, tempo_offset_us))\n"
 "    for a = 1, num_analog do\n"
-"      local v_real = analogicos[a][s] or 0.0\n"
+"      --local v_real = analogicos[a][s] or 0.0\n"
+"      local v_real = get(canais_analog, a, s)\n"
 "      local f = fatores[a]\n"
 "      local v_int = math.floor(((v_real - f.offset) / f.ganho) + 0.5)\n"
 "      v_int = math.max(-32768, math.min(32767, v_int))\n"
@@ -207,6 +213,118 @@ int first_pos_sv[MAX_SV];
 int cur_pos_goose[MAX_GOOSE];
 int first_pos_goose[MAX_GOOSE];
 struct timespec trigger_t;
+
+/* ---------------------------------------------------- */
+/* definição de matriz eficiente para leitura em Lua */
+/* a matriz poderá ser criada uma vez e atualizada constantemente */
+
+typedef struct {
+  int rows;
+  int cols;
+  double *data;
+} Matrix;
+
+Matrix *matrix_create(int rows, int cols) {
+  Matrix *m = malloc(sizeof(Matrix));
+  m->rows = rows;
+  m->cols = cols;
+  m->data = calloc(
+    (size_t)rows * cols, sizeof(double));
+  return m;
+}
+
+void matrix_destroy(Matrix *m){
+  free(m->data);
+  free(m);
+}
+
+static inline double *
+matrix_at(Matrix *m, int row, int col) {
+  return &m->data[
+    (size_t)row * m->cols + col
+  ];
+}
+// *matrix_at(m, 10, 20) = 123.45;
+
+typedef struct {
+  Matrix *matrix;
+} MatrixHandle;
+
+static MatrixHandle *
+check_matrix(lua_State *L, int idx) {
+  return luaL_checkudata(L, idx, "Matrix");
+}
+
+static int l_matrix_get(lua_State *L) {
+  MatrixHandle *h = check_matrix(L, 1);
+  int row = luaL_checkinteger(L, 2);
+  int col = luaL_checkinteger(L, 3);
+  Matrix *m = h->matrix;
+  luaL_argcheck(L,
+    row >= 1 && row <= m->rows,
+    2, "row out of range");
+  luaL_argcheck(L,
+    col >= 1 && col <= m->cols,
+    3,"column out of range");
+
+  size_t index =
+    (size_t)(row - 1) * m->cols +
+    (col - 1);
+
+  lua_pushnumber(L,m->data[index]);
+  return 1;
+}
+
+static int l_matrix_size(lua_State *L) {
+  MatrixHandle *h = check_matrix(L, 1);
+  lua_pushinteger(L, h->matrix->rows);
+  lua_pushinteger(L, h->matrix->cols);
+  return 2;
+}
+
+static const luaL_Reg matrix_methods[] = {
+  {"get",  l_matrix_get},
+  {"size", l_matrix_size},
+  {NULL, NULL}
+};
+
+void register_matrix(lua_State *L) {
+  luaL_newmetatable(L, "Matrix");
+  lua_newtable(L);
+  luaL_setfuncs(L, matrix_methods, 0);
+  lua_setfield(L, -2, "__index");
+  lua_pop(L, 1);
+}
+
+void push_matrix(lua_State *L, Matrix *m){
+  MatrixHandle *h =
+    lua_newuserdatauv(L, sizeof(MatrixHandle), 0);
+  h->matrix = m;
+  luaL_getmetatable(L, "Matrix");
+  lua_setmetatable(L, -2);
+}
+
+/*
+register_matrix(L);
+
+push_matrix(L, m);
+lua_setglobal(L, "M");
+
+
+local get = M.get
+local rows, cols = M:size()
+
+for i = 1, rows do
+    for j = 1, cols do
+        local v = get(M, i, j)
+        -- processamento
+    end
+end
+*/
+/* ---------------------------------------------------- */
+
+
+Matrix *canais_analog = NULL;
 
 int timespec_lt(const struct timespec *a, const struct timespec *b) {
   if (a->tv_sec < b->tv_sec) return 1;
@@ -320,6 +438,9 @@ void record (){
         int idx = buf_pos * sv_streams[i].ds_size + j;
         /* construct analog matrix in memory */
         analog_matrix[j][k] = 0.001 * sv_streams[i].data[idx];
+        
+        // ------ melhor
+        *matrix_at(canais_analog, j, k) = 0.001 * sv_streams[i].data[idx];
       }
     }
   }
@@ -370,6 +491,7 @@ void * pthread_task(void * argument) {
         //printf("[%d]=%d(%d,%d)\n", i, d, cond.ds[i].inv, cond.ds[i].trig);
         if (cond.ds[i].inv) d = !d;
         if (d && cond.ds[i].trig) { /* !!!! disparo detectado !!!! */
+          recording = 1;
           pthread_mutex_unlock(&(stream->mutex)); /* desbloqueia para outros processos enquanto espera */
           
           /* salva as posições atuais dos streams */
@@ -411,9 +533,11 @@ void * pthread_task(void * argument) {
             printf("goose pre_pos=%d, trigger_pos=%d\n", first_pos_goose[j], cur_pos_goose[j]);
           }
           
-          sleep_ms( 3000);
+          sleep_ms( 1700);
+          record();
           printf("---- COMTRADE Gravado -------\n");
           
+          recording = 0;
           pthread_mutex_lock(&(stream->mutex)); /* bloqueia novamente para reiniciar o laço */
           last_pos = stream->pos;
           break;
@@ -613,6 +737,12 @@ int main(int argc, char *argv[]) {
   for (i = 0; i < num_analog; i++) {
       analog_matrix[i] = (double *)malloc(total_samples * sizeof(double));
   }
+  
+  /* -----------melhor */
+  canais_analog = matrix_create(num_analog, total_samples);
+  register_matrix(L);
+  push_matrix(L, canais_analog);
+  lua_setglobal(L, "canais_analog");
 
   /* Configura Eventos Digitais Esparsos */
   num_events_per_channel = (int *)malloc(num_digital * sizeof(int)); 
@@ -658,6 +788,9 @@ int main(int argc, char *argv[]) {
 
   for (i = 0; i < num_analog; i++) free(analog_matrix[i]);
   free(analog_matrix);
+  /* ---- melhor */
+  matrix_destroy(canais_analog);
+  
   for (i = 0; i < num_digital; i++) free(digital_events[i]);
   free(digital_events);
 	/* Stop the server */
