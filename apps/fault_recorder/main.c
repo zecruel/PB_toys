@@ -93,23 +93,20 @@ int num_digital = 0;
 int buf_s = 2;
 int total_samples = 9600;
 double sample_rate = 4800.0;
-double **analog_matrix = NULL;
-struct timespec first_sample;
-struct timespec trigger;
 int *num_events_per_channel = NULL; 
 DigitalEvent **digital_events = NULL; 
 /* ------------------------------------------------------------------------- */
 /* STRING DO SCRIPT LUA (C89) - INTEGRADO COM TABELA EXTERNA DE CONFIGURAÇÃO */
 /* ------------------------------------------------------------------------- */
 const char* lua_comtrade_script = 
-"function salvar_comtrade(timestamp_inicial_ms, analogicos, digitais_transicoes, frequencia_amostragem, total_amostras)\n"
+"function salvar_comtrade(timestamp_final_ms, timestamp_inicial_ms, digitais_transicoes, frequencia_amostragem, total_amostras)\n"
 "  local seg_totais = math.floor(timestamp_inicial_ms / 1000)\n"
 "  local msec = math.floor(timestamp_inicial_ms % 1000)\n"
 "  local t = os.date(\"!*t\", seg_totais)\n"
 "  local sufixo_tempo = string.format(\"%04d_%02d_%02d-%02d%02d%02d_%03d\", t.year, t.month, t.day, t.hour, t.min, t.sec, msec)\n"
 "  local nome_cfg = sufixo_tempo .. \".cfg\"\n"
 "  local nome_dat = sufixo_tempo .. \".dat\"\n"
-"  local timestamp_final_ms = timestamp_inicial_ms + ((total_amostras - 1) / frequencia_amostragem) * 1000\n"
+"  --local timestamp_final_ms = timestamp_inicial_ms + ((total_amostras - 1) / frequencia_amostragem) * 1000\n"
 "  local t_fim = os.date(\"!*t\", math.floor(timestamp_final_ms / 1000))\n"
 "  local msec_fim = math.floor(timestamp_final_ms % 1000)\n"
 "  local str_data_ini = string.format(\"%02d/%02d/%04d,%02d:%02d:%02d.%06d\", t.day, t.month, t.year, t.hour, t.min, t.sec, msec * 1000)\n"
@@ -213,6 +210,7 @@ int first_pos_sv[MAX_SV];
 int cur_pos_goose[MAX_GOOSE];
 int first_pos_goose[MAX_GOOSE];
 struct timespec trigger_t;
+struct timespec first_t;
 
 /* ---------------------------------------------------- */
 /* definição de matriz eficiente para leitura em Lua */
@@ -332,16 +330,21 @@ int timespec_lt(const struct timespec *a, const struct timespec *b) {
   return a->tv_nsec < b->tv_nsec;
 }
 
-int find_buffer_position(struct goose_stream *stream, struct timespec trigger_time, uint32_t millis) {
+void get_start_t(struct timespec trigger_time,
+  struct timespec *start_time, uint32_t millis) {
   // Calcular o tempo inicial do intervalo
-  struct timespec start_time = trigger_time;
-  start_time.tv_nsec -= millis * 1000000;
+  start_time->tv_sec = trigger_time.tv_sec;
+  start_time->tv_nsec = trigger_time.tv_nsec;
+  start_time->tv_nsec -= millis * 1000000;
   
   // Ajustar se nanosegundos ficarem negativos
-  while (start_time.tv_nsec < 0) {
-    start_time.tv_sec -= 1;
-    start_time.tv_nsec += 1000000000;
+  while (start_time->tv_nsec < 0) {
+    start_time->tv_sec -= 1;
+    start_time->tv_nsec += 1000000000;
   }
+}
+
+int find_buffer_position(struct goose_stream *stream, struct timespec *start_time) {
   
   // Buscar no buffer circular - ordem cronológica (mais recente primeiro)
   int index = stream->pos - 1;
@@ -357,7 +360,7 @@ int find_buffer_position(struct goose_stream *stream, struct timespec trigger_ti
     
     // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
     // Otimização: se data_time < start_time, paramos (já passamos do intervalo)
-    if (timespec_lt(data_time, &start_time)) {
+    if (timespec_lt(data_time, start_time)) {
       break;
     }
     index--;
@@ -377,14 +380,13 @@ void sigint_handler(int signalId)
   running = 0;
 }
 
-void c_export_comtrade(lua_State *L, 
-                        struct timespec start_time, 
-                        double **analog_matrix, int num_analog_channels,
+void c_export_comtrade(lua_State *L,
                         DigitalEvent **digital_events, const int *num_events_per_channel, int num_digital_channels,
                         double sample_rate, int total_samples) 
 {
   int i, s;
-  double timestamp_ms = (double)start_time.tv_sec * 1000.0 + (double)start_time.tv_nsec / 1000000.0;
+  double trigger_ms = (double)trigger_t.tv_sec * 1000.0 + (double)trigger_t.tv_nsec / 1000000.0;
+  double first_ms = (double)first_t.tv_sec * 1000.0 + (double)first_t.tv_nsec / 1000000.0;
 
   lua_getglobal(L, "salvar_comtrade");
   if (!lua_isfunction(L, -1)) {
@@ -392,18 +394,9 @@ void c_export_comtrade(lua_State *L,
     return;
   }
 
-  lua_pushnumber(L, timestamp_ms);
-
-  /* Monta canais Analógicos */
-  lua_createtable(L, num_analog_channels, 0); 
-  for (i = 0; i < num_analog_channels; i++) {
-    lua_createtable(L, total_samples, 0); 
-    for (s = 0; s < total_samples; s++) {
-      lua_pushnumber(L, analog_matrix[i][s]);
-      lua_rawseti(L, -2, s + 1);
-    }
-    lua_rawseti(L, -2, i + 1);
-  }
+  lua_pushnumber(L, trigger_ms);
+  lua_pushnumber(L, first_ms);
+  
 
   /* Monta canais Digitais */
   lua_createtable(L, num_digital_channels, 0);
@@ -426,9 +419,8 @@ void c_export_comtrade(lua_State *L,
   }
 }
 void record (){
-
+  int curr_ch = 0;
 	for(int i = 0; i < sv_streams_len; i++){
-	  if(i > 0) {/*mg_printf(conn, ",");*/}
     int32_t pos = *(sv_streams[i].pos);
 		for(int j = 0; j < sv_streams[i].ds_size; j++){
       for(int k = 0; k < sv_streams[i].buf_max; k++){
@@ -437,11 +429,10 @@ void record (){
         if (!(buf_pos < sv_streams[i].buf_max)) buf_pos -= sv_streams[i].buf_max;
         int idx = buf_pos * sv_streams[i].ds_size + j;
         /* construct analog matrix in memory */
-        analog_matrix[j][k] = 0.001 * sv_streams[i].data[idx];
-        
-        // ------ melhor
-        *matrix_at(canais_analog, j, k) = 0.001 * sv_streams[i].data[idx];
+        // ------ melhorar a escala por corrente ou tensão
+        *matrix_at(canais_analog, curr_ch, k) = 0.001 * sv_streams[i].data[idx];
       }
+      curr_ch++;
     }
   }
   num_events_per_channel[0] = 2;
@@ -452,15 +443,7 @@ void record (){
   digital_events[1][0].sample_idx = 1;   digital_events[1][0].value = 1;
   digital_events[1][1].sample_idx = 600; digital_events[1][1].value = 0;
 
-  struct timespec tempo_disparo;
-  tempo_disparo.tv_sec = 1774831200; 
-  tempo_disparo.tv_nsec = 0;
-  /* Captura o tempo real da máquina em sistemas POSIX (Linux/macOS) */
-  if (clock_gettime(CLOCK_REALTIME, &tempo_disparo) == -1) {
-    tempo_disparo.tv_sec = time(NULL);
-    tempo_disparo.tv_nsec = 0;
-  }
-  c_export_comtrade(L, tempo_disparo, analog_matrix, num_analog, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
+  c_export_comtrade(L, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
 
 
 
@@ -510,6 +493,9 @@ void * pthread_task(void * argument) {
             trigger_t.tv_nsec = 0;
           }
           
+          /* calcula o tempo da primeira amostra */
+          get_start_t(trigger_t, &first_t, pre_fault_ms);
+          
           
           /* pega as posições iniciais para registro */
           int sv_pre_smp = (pre_fault_ms * sample_rate)/1000;
@@ -519,7 +505,7 @@ void * pthread_task(void * argument) {
             if (!(first_pos_sv[j] < sv_streams[i].buf_max)) first_pos_sv[j] -= sv_streams[i].buf_max;
           }
           for(int j = 0; j < gooses_len; j++){
-            first_pos_goose[j] = find_buffer_position(gooses[j], trigger_t, pre_fault_ms);
+            first_pos_goose[j] = find_buffer_position(gooses[j], &first_t);
           }
           
           
@@ -733,11 +719,6 @@ int main(int argc, char *argv[]) {
   total_samples = buf_s * sample_rate;
 
   /* Aloca canais Analógicos */
-  analog_matrix = (double **)malloc(num_analog * sizeof(double *));
-  for (i = 0; i < num_analog; i++) {
-      analog_matrix[i] = (double *)malloc(total_samples * sizeof(double));
-  }
-  
   /* -----------melhor */
   canais_analog = matrix_create(num_analog, total_samples);
   register_matrix(L);
@@ -786,8 +767,6 @@ int main(int argc, char *argv[]) {
   const char * return_message;
   retcode = pthread_join(thread, (void**)&return_message);
 
-  for (i = 0; i < num_analog; i++) free(analog_matrix[i]);
-  free(analog_matrix);
   /* ---- melhor */
   matrix_destroy(canais_analog);
   
