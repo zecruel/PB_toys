@@ -324,6 +324,21 @@ end
 
 Matrix *canais_analog = NULL;
 
+double diff_ms(struct timespec start_time, struct timespec end_time) {
+    double sec = (double)(end_time.tv_sec - start_time.tv_sec) * 1000.0;
+    double nanosec = (double)(end_time.tv_nsec - start_time.tv_nsec) / 1000000.0;
+    return sec + nanosec;
+}
+
+int64_t diff_samples(struct timespec start_time, struct timespec end_time, int64_t sample_rate_hz) {
+    // 1. Calcula a diferença total em nanossegundos
+    int64_t diff_ns = (int64_t)(end_time.tv_sec - start_time.tv_sec) * 1000000000LL 
+                    + (int64_t)(end_time.tv_nsec - start_time.tv_nsec);
+
+    // 2. Multiplica pela frequência e divide por 10^9 (truncando as casas decimais)
+    return (diff_ns * sample_rate_hz) / 1000000000LL;
+}
+
 int timespec_lt(const struct timespec *a, const struct timespec *b) {
   if (a->tv_sec < b->tv_sec) return 1;
   if (a->tv_sec > b->tv_sec) return 0;
@@ -398,7 +413,7 @@ void c_export_comtrade(lua_State *L,
   lua_pushnumber(L, first_ms);
   
 
-  /* Monta canais Digitais */
+  /* Monta canais Digitais
   lua_createtable(L, num_digital_channels, 0);
   for (i = 0; i < num_digital_channels; i++) {
     lua_createtable(L, 0, num_events_per_channel[i]); 
@@ -408,8 +423,44 @@ void c_export_comtrade(lua_State *L,
       lua_rawseti(L, -2, ev.sample_idx);
     }
     lua_rawseti(L, -2, i + 1);
-  }
+  } */
 
+  /* Monta canais Digitais */
+  lua_createtable(L, 0, 0);
+  int n_dig = 0;
+  for(int j = 0; j < gooses_len; j++){
+    int index = first_pos_goose[j];
+  
+  
+    // Percorrer do mais recente ao mais antigo
+    for (int i = 0; i < GOOSE_BUF_SIZE; i++) {
+      // Calcular índice correto no buffer circular
+      
+      if (index < 0) index += GOOSE_BUF_SIZE;
+      if (!(index < GOOSE_BUF_SIZE)) index -= GOOSE_BUF_SIZE;
+      struct timespec data_time = gooses[j]->data[index].t;
+      int64_t pos = diff_samples(first_t, data_time, sample_rate);
+      if (pos < total_samples){
+        for(int k = 0; k < gooses[j]->ds_size; k++) {
+          uint8_t v = gooses[j]->data[index].ds[k];
+            if (i == 0) {
+            lua_createtable(L, 0, 0); 
+            lua_rawseti(L, -2, n_dig + k + 1);
+          }
+          lua_geti (L, -1, n_dig + k + 1);
+          lua_pushinteger(L, v);
+          lua_rawseti(L, -2, pos);
+        }
+      }
+      // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
+      // Otimização: se data_time < start_time, paramos (já passamos do intervalo)
+      if (index == gooses[j]->pos) {
+        break;
+      }
+      index++;
+    }
+      n_dig += gooses[j]->ds_size;
+  }
   lua_pushnumber(L, sample_rate);
   lua_pushinteger(L, total_samples);
 
@@ -713,7 +764,7 @@ int main(int argc, char *argv[]) {
 
   int i;
   num_analog = 8;  /* Combinando com o config_canais.lua */
-  num_digital = 2; /* Combinando com o config_canais.lua */
+  num_digital = 4; /* Combinando com o config_canais.lua */
   buf_s = 2;
   sample_rate = 4800.0;
   total_samples = buf_s * sample_rate;
