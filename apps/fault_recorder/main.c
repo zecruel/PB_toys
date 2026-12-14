@@ -73,12 +73,6 @@ struct SV_stream{
   int lock;
 };
 
-typedef struct {
-    int sample_idx; 
-    int value;      
-} DigitalEvent;
-
-
 int sv_streams_len = 0;
 struct SV_stream sv_streams[MAX_SV];
 
@@ -89,12 +83,11 @@ struct trig_stream_cond trig_conds[MAX_GOOSE];
 lua_State *L;
 
 int num_analog = 0;
-int num_digital = 0;
 int buf_s = 2;
 int total_samples = 9600;
 double sample_rate = 4800.0;
-int *num_events_per_channel = NULL; 
-DigitalEvent **digital_events = NULL; 
+
+
 /* ------------------------------------------------------------------------- */
 /* STRING DO SCRIPT LUA (C89) - INTEGRADO COM TABELA EXTERNA DE CONFIGURAÇÃO */
 /* ------------------------------------------------------------------------- */
@@ -106,12 +99,10 @@ const char* lua_comtrade_script =
 "  local sufixo_tempo = string.format(\"%04d_%02d_%02d-%02d%02d%02d_%03d\", t.year, t.month, t.day, t.hour, t.min, t.sec, msec)\n"
 "  local nome_cfg = sufixo_tempo .. \".cfg\"\n"
 "  local nome_dat = sufixo_tempo .. \".dat\"\n"
-"  --local timestamp_final_ms = timestamp_inicial_ms + ((total_amostras - 1) / frequencia_amostragem) * 1000\n"
 "  local t_fim = os.date(\"!*t\", math.floor(timestamp_final_ms / 1000))\n"
 "  local msec_fim = math.floor(timestamp_final_ms % 1000)\n"
 "  local str_data_ini = string.format(\"%02d/%02d/%04d,%02d:%02d:%02d.%06d\", t.day, t.month, t.year, t.hour, t.min, t.sec, msec * 1000)\n"
 "  local str_data_fim = string.format(\"%02d/%02d/%04d,%02d:%02d:%02d.%06d\", t_fim.day, t_fim.month, t_fim.year, t_fim.hour, t_fim.min, t_fim.sec, msec_fim * 1000)\n"
-"  --local num_analog = #analogicos\n"
 "  local num_analog, _ = canais_analog:size()\n"
 "  local num_digital = #digitais_transicoes\n"
 "  \n"
@@ -395,10 +386,7 @@ void sigint_handler(int signalId)
   running = 0;
 }
 
-void c_export_comtrade(lua_State *L,
-                        DigitalEvent **digital_events, const int *num_events_per_channel, int num_digital_channels,
-                        double sample_rate, int total_samples) 
-{
+void c_export_comtrade(lua_State *L, double sample_rate, int total_samples) {
   int i, s;
   double trigger_ms = (double)trigger_t.tv_sec * 1000.0 + (double)trigger_t.tv_nsec / 1000000.0;
   double first_ms = (double)first_t.tv_sec * 1000.0 + (double)first_t.tv_nsec / 1000000.0;
@@ -411,19 +399,6 @@ void c_export_comtrade(lua_State *L,
 
   lua_pushnumber(L, trigger_ms);
   lua_pushnumber(L, first_ms);
-  
-
-  /* Monta canais Digitais
-  lua_createtable(L, num_digital_channels, 0);
-  for (i = 0; i < num_digital_channels; i++) {
-    lua_createtable(L, 0, num_events_per_channel[i]); 
-    for (s = 0; s < num_events_per_channel[i]; s++) {
-      DigitalEvent ev = digital_events[i][s];
-      lua_pushinteger(L, ev.value);
-      lua_rawseti(L, -2, ev.sample_idx);
-    }
-    lua_rawseti(L, -2, i + 1);
-  } */
 
   /* Monta canais Digitais */
   lua_createtable(L, 0, 0);
@@ -486,18 +461,7 @@ void record (){
       curr_ch++;
     }
   }
-/*  num_events_per_channel[0] = 2;
-  num_events_per_channel[1] = 2;
-  digital_events[0][0].sample_idx = 1;   digital_events[0][0].value = 0;
-  digital_events[0][1].sample_idx = 450; digital_events[0][1].value = 1;
-
-  digital_events[1][0].sample_idx = 1;   digital_events[1][0].value = 1;
-  digital_events[1][1].sample_idx = 600; digital_events[1][1].value = 0;
-*/
-  c_export_comtrade(L, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
-
-
-
+  c_export_comtrade(L, sample_rate, total_samples);
 }
 
 void * pthread_task(void * argument) {
@@ -559,9 +523,7 @@ void * pthread_task(void * argument) {
             first_pos_goose[j] = find_buffer_position(gooses[j], &first_t);
           }
           
-          
-          
-          
+
           printf("!!!!!!!!! Disparo !!!!!!!!!!!!\n");
           for(int j = 0; j < sv_streams_len; j++){
             printf("sv pre_pos=%d, trigger_pos=%d\n", first_pos_sv[j], cur_pos_sv[j]);
@@ -570,8 +532,10 @@ void * pthread_task(void * argument) {
             printf("goose pre_pos=%d, trigger_pos=%d\n", first_pos_goose[j], cur_pos_goose[j]);
           }
           
-          sleep_ms( 1700);
+          int wait_ms = (buf_s * 1000) - pre_fault_ms;
+          sleep_ms(wait_ms);
           record();
+          
           printf("---- COMTRADE Gravado -------\n");
           
           recording = 0;
@@ -583,7 +547,6 @@ void * pthread_task(void * argument) {
     }
   }
   pthread_mutex_unlock(&(stream->mutex));
-  //record();
   return (void*)"Done!";
 }
 
@@ -609,33 +572,12 @@ int main(int argc, char *argv[]) {
   /* Start Lua interpreter */
   L = luaL_newstate(); /* opens Lua */
   luaL_openlibs(L); /* opens the standard libraries */
-  const char *lfuncs =
-    "function table_to_json(tbl)\n"
-    "  local result = {}\n"
-    "  for key, value in pairs(tbl) do\n"
-    "    local formatted_value = type(value) == 'table' and "
-    "table_to_json(value) or string.format('\\\"%s\\\"', tostring(value))\n"
-    "    table.insert(result, string.format('\\\"%s\\\":%s', key, formatted_value))\n"
-    "  end\n"
-    "  return '{' .. table.concat(result, ',') .. '}'\n"
-    "end\n"
-
-    "function get_streams (tbl)\n"
-    "  local result = {}\n"
-    "  for key, value in pairs(tbl) do\n"
-    "    result[value] = sampled_values[value]\n"
-    "  end\n"
-    "  return table_to_json(result)\n"
-    "end\n";
-		luaL_dostring(L, lfuncs);
-  
-
     /* 2. Carrega a string do engine COMTRADE */
-    if (luaL_dostring(L, lua_comtrade_script) != LUA_OK) {
-        fprintf(stderr, "Erro ao carregar script de engine Lua: %s\n", lua_tostring(L, -1));
-        lua_close(L);
-        return 1;
-    }
+  if (luaL_dostring(L, lua_comtrade_script) != LUA_OK) {
+      fprintf(stderr, "Erro ao carregar script de engine Lua: %s\n", lua_tostring(L, -1));
+      lua_close(L);
+      return 1;
+  }
 
   /* -------------------- parse config file  -------------------*/
   /* execute Lua config file */
@@ -743,9 +685,7 @@ int main(int argc, char *argv[]) {
   /* shared memory config */
   int oflags = O_RDONLY;
   char name[40] = "/goose_subs.teste";
-  //memset(streams[streams_len].name, 0, 25);
-  //strncpy(streams[streams_len].name, lua_tostring(L, -2), 25);
-  //strncat(name, streams[streams_len].name, 25);
+  
   int fd = shm_open(name, O_RDWR, 0666 );
   if (fd >= 0) {
     gooses[gooses_len] = (struct goose_stream *) mmap(NULL, sizeof(struct goose_stream),
@@ -764,36 +704,24 @@ int main(int argc, char *argv[]) {
 
   int i;
   num_analog = 8;  /* Combinando com o config_canais.lua */
-  num_digital = 4; /* Combinando com o config_canais.lua */
   buf_s = 2;
   sample_rate = 4800.0;
   total_samples = buf_s * sample_rate;
 
   /* Aloca canais Analógicos */
-  /* -----------melhor */
   canais_analog = matrix_create(num_analog, total_samples);
   register_matrix(L);
   push_matrix(L, canais_analog);
   lua_setglobal(L, "canais_analog");
 
-  /* Configura Eventos Digitais Esparsos */
-  num_events_per_channel = (int *)malloc(num_digital * sizeof(int)); 
-  digital_events = (DigitalEvent **)malloc(num_digital * sizeof(DigitalEvent *));
-  for (i = 0; i < num_digital; i++) {
-    digital_events[i] = (DigitalEvent *)malloc(GOOSE_BUF_SIZE * sizeof(DigitalEvent));
-  }
+  
   /* 1. Executa ANTES o arquivo de configuração para injetar a tabela 'canais_config' */
   printf("Carregando mapa de canais do arquivo externo...\n");
   if (luaL_dofile(L, "config_canais.lua") != LUA_OK) {
       fprintf(stderr, "Aviso: Nao foi possivel ler 'config_canais.lua'. Usando nomes padrao. Detalhe: %s\n", lua_tostring(L, -1));
       lua_pop(L, 1);
   }
-  /* 3. Exporta */
-  //signal(SIGINT, sigint_handler);
 
-  //while (running) {
-    //Thread_sleep(100);
-  //}
   pthread_t thread;
   
   int goose_idx = 0;
@@ -802,27 +730,17 @@ int main(int argc, char *argv[]) {
   if (retcode != 0){
     printf("Failed to create pthread. retcode = %i: %s\n", retcode, strerror(retcode));
   }
-  /*
-  pthread_mutex_lock(&(gooses[0]->mutex));
-  printf("pos=%d\n", gooses[0]->pos); 
-  int32_t last_pos = gooses[0]->pos; 
-  while (last_pos == gooses[0]->pos) {
-      pthread_cond_wait(&(gooses[0]->cond), &(gooses[0]->mutex));
-  }
-  pthread_mutex_unlock(&(gooses[0]->mutex));
-  record();
-  */
+
   printf("Waiting for signal...\n");
+  
   pause(); // Suspend program execution until a signal arrives
+  
   printf("Program resumed after signal.\n");
   const char * return_message;
   retcode = pthread_join(thread, (void**)&return_message);
 
-  /* ---- melhor */
   matrix_destroy(canais_analog);
   
-  for (i = 0; i < num_digital; i++) free(digital_events[i]);
-  free(digital_events);
 	/* Stop the server */
   lua_close(L);
 	printf("Server stopped.\n");
