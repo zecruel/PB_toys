@@ -430,8 +430,6 @@ void c_export_comtrade(lua_State *L,
   int n_dig = 0;
   for(int j = 0; j < gooses_len; j++){
     int index = first_pos_goose[j];
-  
-  
     // Percorrer do mais recente ao mais antigo
     for (int i = 0; i < GOOSE_BUF_SIZE; i++) {
       // Calcular índice correto no buffer circular
@@ -439,17 +437,19 @@ void c_export_comtrade(lua_State *L,
       if (index < 0) index += GOOSE_BUF_SIZE;
       if (!(index < GOOSE_BUF_SIZE)) index -= GOOSE_BUF_SIZE;
       struct timespec data_time = gooses[j]->data[index].t;
-      int64_t pos = diff_samples(first_t, data_time, sample_rate);
-      if (pos < total_samples){
+      int64_t pos = 1;
+      if (i > 0) pos = diff_samples(first_t, data_time, sample_rate) + 1;
+      if (pos <= total_samples){
         for(int k = 0; k < gooses[j]->ds_size; k++) {
           uint8_t v = gooses[j]->data[index].ds[k];
-            if (i == 0) {
+          if (i == 0) {
             lua_createtable(L, 0, 0); 
             lua_rawseti(L, -2, n_dig + k + 1);
           }
           lua_geti (L, -1, n_dig + k + 1);
           lua_pushinteger(L, v);
           lua_rawseti(L, -2, pos);
+          lua_pop(L, 1);
         }
       }
       // Verificar se data_time está dentro do intervalo [start_time, trigger_time]
@@ -486,14 +486,14 @@ void record (){
       curr_ch++;
     }
   }
-  num_events_per_channel[0] = 2;
+/*  num_events_per_channel[0] = 2;
   num_events_per_channel[1] = 2;
   digital_events[0][0].sample_idx = 1;   digital_events[0][0].value = 0;
   digital_events[0][1].sample_idx = 450; digital_events[0][1].value = 1;
 
   digital_events[1][0].sample_idx = 1;   digital_events[1][0].value = 1;
   digital_events[1][1].sample_idx = 600; digital_events[1][1].value = 0;
-
+*/
   c_export_comtrade(L, digital_events, num_events_per_channel, num_digital, sample_rate, total_samples);
 
 
