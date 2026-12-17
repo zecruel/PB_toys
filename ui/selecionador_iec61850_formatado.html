@@ -1,553 +1,869 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Selecionador IEC 61850</title>
-    <link rel="stylesheet" href="./w2ui.min.css">
-    <style>
-        body {
-            margin: 0;
-            font: 14px Arial, sans-serif;
-            background: #f3f6fa;
-            color: #203047;
-        }
-        header { background: #153c63; color: white; padding: 16px 22px; }
-        h1 { font-size: 20px; margin: 0 0 5px; }
-        header small { color: #d5e5f5; }
-        .wrap { padding: 16px; max-width: 1500px; margin: auto; }
-        .bar, .tabs, .actions {
-            display: flex;
-            gap: 9px;
-            align-items: center;
-            flex-wrap: wrap;
-            margin-bottom: 12px;
-        }
-        button, .filelabel {
-            border: 1px solid #aabdd0;
-            background: white;
-            color: #163b61;
-            padding: 9px 12px;
-            border-radius: 5px;
-            cursor: pointer;
-            font: inherit;
-        }
-        button.primary { background: #1768a5; color: white; border-color: #1768a5; }
-        .tabs button.active { background: #153c63; color: white; }
-        .panel {
-            background: white;
-            border: 1px solid #d2dce7;
-            border-radius: 7px;
-            padding: 15px;
-            min-height: 450px;
-        }
-        .grid { height: 480px; width: 100%; }
-        .muted { color: #64748b; }
-        .status { padding: 9px 12px; background: #e8f2fb; border-radius: 5px; margin-bottom: 12px; }
-        input[type="search"] {
-            padding: 9px;
-            border: 1px solid #aabdd0;
-            border-radius: 5px;
-            min-width: 240px;
-        }
-        input[type="number"] { width: 95px; padding: 6px; border: 1px solid #aabdd0; border-radius: 4px; }
-        input[type="checkbox"] { width: 17px; height: 17px; cursor: pointer; }
-        .scroll { overflow: auto; max-height: 65vh; }
-        table { border-collapse: collapse; width: 100%; font-size: 13px; }
-        th, td { padding: 8px; border-bottom: 1px solid #e4eaf1; text-align: left; white-space: nowrap; }
-        th { position: sticky; top: 0; background: #eaf0f7; z-index: 1; }
-        .message { margin: 12px 0; padding: 12px; background: #f0f5fa; border-radius: 5px; }
-        .hidden { display: none; }
-        #error { color: #a02222; font-weight: bold; }
-        @media (max-width: 650px) {
-            .wrap { padding: 8px; }
-            .panel { padding: 8px; }
-            .grid { height: 400px; }
-            header { padding: 12px; }
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Selecionador IEC 61850</title>
+  <link rel="stylesheet" href="./w2ui.min.css">
+  <style>
+    body {
+      margin: 0;
+      font: 14px Arial, sans-serif;
+      background: #f3f6fa;
+      color: #203047;
+    }
+    header { background: #153c63; color: white; padding: 16px 22px; }
+    h1 { font-size: 20px; margin: 0 0 5px; }
+    header small { color: #d5e5f5; }
+    .wrap { padding: 16px; max-width: 1500px; margin: auto; }
+    .bar, .tabs, .actions {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    button, .filelabel {
+      border: 1px solid #aabdd0;
+      background: white;
+      color: #163b61;
+      padding: 9px 12px;
+      border-radius: 5px;
+      cursor: pointer;
+      font: inherit;
+    }
+    button.primary { background: #1768a5; color: white; border-color: #1768a5; }
+    .tabs button.active { background: #153c63; color: white; }
+    .panel {
+      background: white;
+      border: 1px solid #d2dce7;
+      border-radius: 7px;
+      padding: 15px;
+      min-height: 450px;
+    }
+    .grid { height: 480px; width: 100%; }
+    .muted { color: #64748b; }
+    .status { padding: 9px 12px; background: #e8f2fb; border-radius: 5px; margin-bottom: 12px; }
+    input[type="search"] {
+      padding: 9px;
+      border: 1px solid #aabdd0;
+      border-radius: 5px;
+      min-width: 240px;
+    }
+    input[type="number"] { width: 95px; padding: 6px; border: 1px solid #aabdd0; border-radius: 4px; }
+    /* Checkboxes da configuração dos datasets */
+    #itemBody input[type="checkbox"] {
+        width: 17px;
+        height: 17px;
+        cursor: pointer;
+        vertical-align: middle;
+    }
+
+    /* Checkboxes das grades W2UI */
+    #gridAvailable input[type="checkbox"],
+    #gridSelected input[type="checkbox"] {
+        width: 13px;
+        height: 13px;
+        margin: 0;
+        padding: 0;
+        vertical-align: middle;
+        box-sizing: border-box;
+    }
+
+    /* Centralização da coluna de seleção */
+    #gridAvailable .w2ui-col-select,
+    #gridSelected .w2ui-col-select {
+        text-align: center;
+    }
+    #gridAvailable .w2ui-grid-records,
+    #gridSelected .w2ui-grid-records {
+        box-sizing: border-box;
+    }
+
+    #gridAvailable .w2ui-grid-records td,
+    #gridSelected .w2ui-grid-records td {
+        box-sizing: border-box;
+    }
+    .scroll { overflow: auto; max-height: 65vh; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { padding: 8px; border-bottom: 1px solid #e4eaf1; text-align: left; white-space: nowrap; }
+    th { position: sticky; top: 0; background: #eaf0f7; z-index: 1; }
+    .message { margin: 12px 0; padding: 12px; background: #f0f5fa; border-radius: 5px; }
+    .hidden { display: none; }
+    #error { color: #a02222; font-weight: bold; }
+    @media (max-width: 650px) {
+      .wrap { padding: 8px; }
+      .panel { padding: 8px; }
+      .grid { height: 400px; }
+      header { padding: 12px; }
+    }
+  </style>
 </head>
 <body>
-    <header>
-        <h1>IEC 61850 | Selecionador de mensagens</h1>
-        <small>GOOSE e Sampled Values • Operação local • Configuração por dataset</small>
-    </header>
+  <header>
+    <h1>IEC 61850 | Selecionador de mensagens</h1>
+    <small>GOOSE e Sampled Values • Operação local • Configuração por dataset</small>
+  </header>
 
-    <main class="wrap">
-        <div class="bar">
-            <label class="filelabel">
-                Abrir JSON
-                <input id="file" type="file" accept=".json,application/json" hidden>
-            </label>
-            <button id="sample" type="button">Carregar nova_ponte_simpl.json</button>
-            <button id="export" type="button" class="primary">Exportar seleção JSON</button>
-            <span id="summary" class="muted"></span>
-        </div>
+  <main class="wrap">
+    <div class="bar">
+      <label class="filelabel">
+        Abrir SCL
+        <input id="file" type="file" accept=".ssd,.icd,.scd,.cid,.xml" hidden>
+      </label>
+      <!--button id="sample" type="button">Carregar nova_ponte_simpl.json</button-->
+      <button id="export" type="button" class="primary">Exportar seleção JSON</button>
+      <span id="summary" class="muted"></span>
+    </div>
 
-        <div id="status" class="status">
-            Abra um arquivo JSON para começar. O botão de exemplo usa o arquivo no mesmo diretório desta página.
-        </div>
-        <div id="error" role="alert"></div>
+    <div id="status" class="status">
+      Abra um arquivo JSON para começar. O botão de exemplo usa o arquivo no mesmo diretório desta página.
+    </div>
+    <div id="error" role="alert"></div>
 
-        <nav class="tabs">
-            <button type="button" data-tab="available" class="active">1. Mensagens disponíveis</button>
-            <button type="button" data-tab="selected">2. Mensagens selecionadas</button>
-            <button type="button" data-tab="items">3. Configurar datasets</button>
-        </nav>
+    <nav class="tabs">
+      <button type="button" data-tab="available" class="active">1. Mensagens disponíveis</button>
+      <button type="button" data-tab="selected">2. Mensagens selecionadas</button>
+      <button type="button" data-tab="items">3. Configurar datasets</button>
+    </nav>
 
-        <section id="available" class="panel">
-            <div class="actions">
-                <input id="filter" type="search" placeholder="Filtrar IED, mensagem, APPID, rede...">
-                <button id="add" type="button" class="primary">Adicionar marcadas</button>
-                <button id="all" type="button">Marcar visíveis</button>
-                <button id="none" type="button">Desmarcar</button>
-            </div>
-            <div id="gridAvailable" class="grid"></div>
-        </section>
+    <section id="available" class="panel">
+      <div class="actions">
+        <input id="filter" type="search" placeholder="Filtrar IED, mensagem, APPID, rede...">
+        <button id="add" type="button" class="primary">Adicionar marcadas</button>
+        <button id="all" type="button">Marcar visíveis</button>
+        <button id="none" type="button">Desmarcar</button>
+      </div>
+      <div id="gridAvailable" class="grid"></div>
+    </section>
 
-        <section id="selected" class="panel hidden">
-            <div class="actions">
-                <button id="remove" type="button">Remover marcadas</button>
-                <button id="configure" type="button" class="primary">Configurar itens da mensagem marcada</button>
-            </div>
-            <div id="gridSelected" class="grid"></div>
-        </section>
+    <section id="selected" class="panel hidden">
+      <div class="actions">
+        <button id="remove" type="button">Remover marcadas</button>
+        <button id="configure" type="button" class="primary">Configurar itens da mensagem marcada</button>
+      </div>
+      <div id="gridSelected" class="grid"></div>
+    </section>
 
-        <section id="items" class="panel hidden">
-            <div class="actions">
-                <label for="messageSelect">Mensagem:</label>
-                <select id="messageSelect"></select>
-                <button id="enableAll" type="button">Ler todos</button>
-                <button id="disableAll" type="button">Não ler nenhum</button>
-                <button id="back" type="button">Voltar às selecionadas</button>
-            </div>
-            <div id="itemInfo" class="message muted">Selecione uma mensagem.</div>
-            <div class="scroll">
-                <table>
-                    <thead id="itemHead"></thead>
-                    <tbody id="itemBody"></tbody>
-                </table>
-            </div>
-        </section>
+    <section id="items" class="panel hidden">
+      <div class="actions">
+        <label for="messageSelect">Mensagem:</label>
+        <select id="messageSelect"></select>
+        <button id="enableAll" type="button">Ler todos</button>
+        <button id="disableAll" type="button">Não ler nenhum</button>
+        <button id="back" type="button">Voltar às selecionadas</button>
+      </div>
+      <div id="itemInfo" class="message muted">Selecione uma mensagem.</div>
+      <div class="scroll">
+        <table>
+          <thead id="itemHead"></thead>
+          <tbody id="itemBody"></tbody>
+        </table>
+      </div>
+    </section>
 
-        <p class="muted">
-            Requer os arquivos locais <code>w2ui.min.js</code> e
-            <code>w2ui.min.css</code> (W2UI 2.x).
-            Nenhum dado é enviado para servidores externos.
-        </p>
-    </main>
+    <p class="muted">
+      Requer os arquivos locais <code>w2ui.min.js</code> e
+      <code>w2ui.min.css</code> (W2UI 2.x).
+      Nenhum dado é enviado para servidores externos.
+    </p>
+  </main>
 
-    <script src="./w2ui.min.js"></script>
-    <script>
-        (() => {
-            'use strict';
+  <script src="./w2ui.min.js"></script>
+  <script>
 
-            // Estado da aplicação: fonte original, catálogo e mensagens escolhidas.
-            const $ = id => document.getElementById(id);
-            const clone = value => JSON.parse(JSON.stringify(value));
-            const key = (iedIndex, type, messageIndex) => `${iedIndex}:${type}:${messageIndex}`;
+  // Estado da aplicação: fonte original, catálogo e mensagens escolhidas.
+  const $ = id => document.getElementById(id);
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const key = (iedIndex, type, messageIndex) => `${iedIndex}:${type}:${messageIndex}`;
+  
+  const xml_parser = new DOMParser();
 
-            let source = [];
-            let entries = [];
-            let selected = new Map();
-            let availableGrid = null;
-            let selectedGrid = null;
-            let currentKey = '';
+  let source = [];
+  let entries = [];
+  let selected = new Map();
+  let availableGrid = null;
+  let selectedGrid = null;
+  let currentKey = '';
 
-            function notice(text, isError = false) {
-                $('status').textContent = text;
-                $('error').textContent = isError ? text : '';
-            }
+  function notice(text, isError = false) {
+    $('status').textContent = text;
+    $('error').textContent = isError ? text : '';
+  }
 
-            // Cada registro representa uma mensagem inteira, sem estratificar o dataset.
-            function normalize(data) {
-                if (!Array.isArray(data)) {
-                    throw new Error('A raiz do JSON deve ser um array de IEDs.');
-                }
+  // Cada registro representa uma mensagem inteira, sem estratificar o dataset.
+  function normalize(data) {
+    if (!Array.isArray(data)) {
+      throw new Error('A raiz do JSON deve ser um array de IEDs.');
+    }
 
-                const result = [];
-                data.forEach((ied, i) => {
-                    if (!ied || typeof ied !== 'object') {
-                        throw new Error(`IED inválido na posição ${i}`);
-                    }
+    const result = [];
+    data.forEach((ied, i) => {
+      if (!ied || typeof ied !== 'object') {
+        throw new Error(`IED inválido na posição ${i}`);
+      }
 
-                    for (const type of ['goose', 'sv']) {
-                        const messages = ied[type] ?? [];
-                        if (!Array.isArray(messages)) {
-                            throw new Error(`Campo ${type} inválido no IED ${ied.name}`);
-                        }
+      for (const type of ['goose', 'sv']) {
+        const messages = ied[type] ?? [];
+        if (!Array.isArray(messages)) {
+          throw new Error(`Campo ${type} inválido no IED ${ied.name}`);
+        }
 
-                        messages.forEach((message, j) => {
-                            if (!message || typeof message !== 'object') {
-                                throw new Error('Mensagem inválida');
-                            }
+        messages.forEach((message, j) => {
+          if (!message || typeof message !== 'object') {
+            throw new Error('Mensagem inválida');
+          }
 
-                            result.push({
-                                recid: result.length + 1,
-                                key: key(i, type, j),
-                                i,
-                                j,
-                                type,
-                                ied: ied.name ?? '',
-                                name: message.name ?? '',
-                                mac: message.mac ?? '',
-                                vlan: message.vlan ?? '',
-                                appid: message.appid ?? '',
-                                net: message.net ?? '',
-                                count: Array.isArray(message.data_set?.items)
-                                    ? message.data_set.items.length
-                                    : 0
-                            });
-                        });
-                    }
-                });
-                return result;
-            }
+          result.push({
+            recid: result.length + 1,
+            key: key(i, type, j),
+            i,
+            j,
+            type,
+            ied: ied.name ?? '',
+            name: message.name ?? '',
+            mac: message.mac ?? '',
+            vlan: message.vlan ?? '',
+            appid: message.appid ?? '',
+            net: message.net ?? '',
+            count: Array.isArray(message.data_set?.items)
+              ? message.data_set.items.length
+              : 0
+          });
+        });
+      }
+    });
+    return result;
+  }
 
-            function gridRecord(entry) {
-                return {
-                    recid: entry.recid,
-                    ied: entry.ied,
-                    type: entry.type.toUpperCase(),
-                    name: entry.name,
-                    net: entry.net,
-                    appid: entry.appid,
-                    vlan: entry.vlan,
-                    mac: entry.mac,
-                    count: entry.count
-                };
-            }
+  function gridRecord(entry) {
+    return {
+      recid: entry.recid,
+      ied: entry.ied,
+      type: entry.type.toUpperCase(),
+      name: entry.name,
+      net: entry.net,
+      appid: entry.appid,
+      vlan: entry.vlan,
+      mac: entry.mac,
+      count: entry.count
+    };
+  }
 
-            function initGrids() {
-                if (typeof w2grid === 'undefined') {
-                    notice('W2UI não encontrado. Coloque w2ui.min.js e w2ui.min.css na pasta w2ui.', true);
-                    return;
-                }
+  function initGrids() {
+    if (typeof w2grid === 'undefined') {
+      notice('W2UI não encontrado. Coloque w2ui.min.js e w2ui.min.css na pasta w2ui.', true);
+      return;
+    }
 
-                const columns = [
-                    { field: 'ied', text: 'IED', size: '16%' },
-                    { field: 'type', text: 'Tipo', size: '8%' },
-                    { field: 'name', text: 'Mensagem', size: '15%' },
-                    { field: 'net', text: 'Rede', size: '15%' },
-                    { field: 'appid', text: 'APPID', size: '9%' },
-                    { field: 'vlan', text: 'VLAN', size: '8%' },
-                    { field: 'mac', text: 'MAC', size: '19%' },
-                    { field: 'count', text: 'Itens', size: '10%' }
-                ];
+    const columns = [
+      { field: 'ied', text: 'IED', size: '16%' },
+      { field: 'type', text: 'Tipo', size: '8%' },
+      { field: 'name', text: 'Mensagem', size: '15%' },
+      { field: 'net', text: 'Rede', size: '15%' },
+      { field: 'appid', text: 'APPID', size: '9%' },
+      { field: 'vlan', text: 'VLAN', size: '8%' },
+      { field: 'mac', text: 'MAC', size: '19%' },
+      { field: 'count', text: 'Itens', size: '10%' }
+    ];
 
-                availableGrid = new w2grid({
-                    name: 'available61850',
-                    box: $('gridAvailable'),
-                    show: { selectColumn: true, toolbar: false, footer: true },
-                    multiSelect: true,
-                    columns,
-                    records: []
-                });
+    availableGrid = new w2grid({
+      name: 'available61850',
+      box: $('gridAvailable'),
+      show: { selectColumn: true, toolbar: false, footer: true },
+      multiSelect: true,
+      columns,
+      records: []
+    });
 
-                selectedGrid = new w2grid({
-                    name: 'selected61850',
-                    box: $('gridSelected'),
-                    show: { selectColumn: true, toolbar: false, footer: true },
-                    multiSelect: true,
-                    columns,
-                    records: []
-                });
-            }
+    selectedGrid = new w2grid({
+      name: 'selected61850',
+      box: $('gridSelected'),
+      show: { selectColumn: true, toolbar: false, footer: true },
+      multiSelect: true,
+      columns,
+      records: []
+    });
+  }
 
-            function refresh() {
-                if (availableGrid) {
-                    const query = $('filter').value.trim().toLowerCase();
-                    availableGrid.records = entries
-                        .filter(entry => !selected.has(entry.key))
-                        .filter(entry => [
-                            entry.ied, entry.type, entry.name, entry.net,
-                            entry.appid, entry.vlan, entry.mac
-                        ].some(value => String(value).toLowerCase().includes(query)))
-                        .map(gridRecord);
-                    availableGrid.refresh();
+  function refresh() {
+    if (availableGrid) {
+      const query = $('filter').value.trim().toLowerCase();
+      availableGrid.records = entries
+        .filter(entry => !selected.has(entry.key))
+        .filter(entry => [
+          entry.ied, entry.type, entry.name, entry.net,
+          entry.appid, entry.vlan, entry.mac
+        ].some(value => String(value).toLowerCase().includes(query)))
+        .map(gridRecord);
+      availableGrid.refresh();
 
-                    selectedGrid.records = entries
-                        .filter(entry => selected.has(entry.key))
-                        .map(gridRecord);
-                    selectedGrid.refresh();
-                }
+      selectedGrid.records = entries
+        .filter(entry => selected.has(entry.key))
+        .map(gridRecord);
+      selectedGrid.refresh();
+    }
 
-                $('summary').textContent =
-                    `${entries.length} mensagens disponíveis na origem • ${selected.size} selecionadas`;
-                refreshSelector();
-            }
+    $('summary').textContent =
+      `${entries.length} mensagens disponíveis na origem • ${selected.size} selecionadas`;
+    refreshSelector();
+  }
 
-            function checked(grid) {
-                return new Set(grid?.getSelection() ?? []);
-            }
+  function checked(grid) {
+    return new Set(grid?.getSelection() ?? []);
+  }
 
-            // Adiciona a mensagem completa e habilita inicialmente todos os itens.
-            function addMessages() {
-                for (const recid of checked(availableGrid)) {
-                    const entry = entries.find(item => item.recid === recid);
-                    if (!entry || selected.has(entry.key)) continue;
+  // Adiciona a mensagem completa e habilita inicialmente todos os itens.
+  function addMessages() {
+    for (const recid of checked(availableGrid)) {
+      const entry = entries.find(item => item.recid === recid);
+      if (!entry || selected.has(entry.key)) continue;
 
-                    const message = source[entry.i][entry.type][entry.j];
-                    selected.set(entry.key, {
-                        ...clone(message),
-                        data_set: {
-                            ...clone(message.data_set ?? {}),
-                            items: (message.data_set?.items ?? []).map(item => ({
-                                ...clone(item),
-                                read: true,
-                                ...(entry.type === 'goose'
-                                    ? { inv: Boolean(item.inv), trig: Boolean(item.trig) }
-                                    : { scale: Number(item.scale ?? 1) })
-                            }))
-                        }
-                    });
-                }
-                refresh();
-            }
+      const message = source[entry.i][entry.type][entry.j];
+      selected.set(entry.key, {
+        ...clone(message),
+        data_set: {
+          ...clone(message.data_set ?? {}),
+          items: (message.data_set?.items ?? []).map(item => ({
+            ...clone(item),
+            read: true,
+            ...(entry.type === 'goose'
+              ? { inv: Boolean(item.inv), trig: Boolean(item.trig) }
+              : { scale: Number(item.scale ?? 1) })
+          }))
+        }
+      });
+    }
+    refresh();
+  }
 
-            function removeMessages() {
-                for (const recid of checked(selectedGrid)) {
-                    const entry = entries.find(item => item.recid === recid);
-                    if (entry) selected.delete(entry.key);
-                }
-                refresh();
-            }
+  function removeMessages() {
+    for (const recid of checked(selectedGrid)) {
+      const entry = entries.find(item => item.recid === recid);
+      if (entry) selected.delete(entry.key);
+    }
+    refresh();
+  }
 
-            function showTab(id) {
-                document.querySelectorAll('.panel').forEach(panel => {
-                    panel.classList.toggle('hidden', panel.id !== id);
-                });
-                document.querySelectorAll('[data-tab]').forEach(button => {
-                    button.classList.toggle('active', button.dataset.tab === id);
-                });
+  function showTab(id) {
+    document.querySelectorAll('.panel').forEach(panel => {
+      panel.classList.toggle('hidden', panel.id !== id);
+    });
+    document.querySelectorAll('[data-tab]').forEach(button => {
+      button.classList.toggle('active', button.dataset.tab === id);
+    });
 
-                if (id === 'available') availableGrid?.resize();
-                if (id === 'selected') selectedGrid?.resize();
-                if (id === 'items') renderItems();
-            }
+    if (id === 'available') availableGrid?.resize();
+    if (id === 'selected') selectedGrid?.resize();
+    if (id === 'items') renderItems();
+  }
 
-            function refreshSelector() {
-                const select = $('messageSelect');
-                const previous = select.value || currentKey;
-                select.replaceChildren();
+  function refreshSelector() {
+    const select = $('messageSelect');
+    const previous = select.value || currentKey;
+    select.replaceChildren();
 
-                for (const entry of entries.filter(item => selected.has(item.key))) {
-                    const option = document.createElement('option');
-                    option.value = entry.key;
-                    option.textContent =
-                        `${entry.ied} | ${entry.type.toUpperCase()} | ${entry.name} | ${entry.appid}`;
-                    select.append(option);
-                }
+    for (const entry of entries.filter(item => selected.has(item.key))) {
+      const option = document.createElement('option');
+      option.value = entry.key;
+      option.textContent =
+        `${entry.ied} | ${entry.type.toUpperCase()} | ${entry.name} | ${entry.appid}`;
+      select.append(option);
+    }
 
-                select.value = selected.has(previous)
-                    ? previous
-                    : (select.options[0]?.value ?? '');
-                currentKey = select.value;
-            }
+    select.value = selected.has(previous)
+      ? previous
+      : (select.options[0]?.value ?? '');
+    currentKey = select.value;
+  }
 
-            // Editor de itens: leitura + inv/trig para GOOSE; leitura + scale para SV.
-            function renderItems() {
-                const entry = entries.find(item => item.key === $('messageSelect').value);
-                $('itemBody').replaceChildren();
-                $('itemHead').replaceChildren();
+  // Editor de itens: leitura + inv/trig para GOOSE; leitura + scale para SV.
+  function renderItems() {
+    const entry = entries.find(item => item.key === $('messageSelect').value);
+    $('itemBody').replaceChildren();
+    $('itemHead').replaceChildren();
 
-                if (!entry) {
-                    $('itemInfo').textContent = 'Nenhuma mensagem selecionada. Volte à primeira etapa.';
-                    return;
-                }
+    if (!entry) {
+      $('itemInfo').textContent = 'Nenhuma mensagem selecionada. Volte à primeira etapa.';
+      return;
+    }
 
-                currentKey = entry.key;
-                const message = selected.get(entry.key);
-                const items = message.data_set?.items ?? [];
-                $('itemInfo').textContent =
-                    `IED: ${entry.ied} | ${entry.type.toUpperCase()}: ${entry.name} | ` +
-                    `Dataset: ${message.data_set?.name ?? ''} | ${items.length} itens`;
+    currentKey = entry.key;
+    const message = selected.get(entry.key);
+    const items = message.data_set?.items ?? [];
+    $('itemInfo').textContent =
+      `IED: ${entry.ied} | ${entry.type.toUpperCase()}: ${entry.name} | ` +
+      `Dataset: ${message.data_set?.name ?? ''} | ${items.length} itens`;
 
-                const header = document.createElement('tr');
-                const labels = [
-                    'Ler', 'idx', 'Nome do item',
-                    ...(entry.type === 'goose' ? ['inv', 'trig'] : ['Unidade', 'scale'])
-                ];
-                for (const label of labels) {
-                    const th = document.createElement('th');
-                    th.textContent = label;
-                    header.append(th);
-                }
-                $('itemHead').append(header);
+    const header = document.createElement('tr');
+    const labels = [
+      'Ler', 'idx', 'Nome do item',
+      ...(entry.type === 'goose' ? ['inv', 'trig'] : ['Unidade', 'scale'])
+    ];
+    for (const label of labels) {
+      const th = document.createElement('th');
+      th.textContent = label;
+      header.append(th);
+    }
+    $('itemHead').append(header);
 
-                items.forEach((item, index) => {
-                    const row = document.createElement('tr');
+    items.forEach((item, index) => {
+      const row = document.createElement('tr');
 
-                    function addText(value) {
-                        const cell = document.createElement('td');
-                        cell.textContent = String(value ?? '');
-                        row.append(cell);
-                    }
+      function addText(value) {
+        const cell = document.createElement('td');
+        cell.textContent = String(value ?? '');
+        row.append(cell);
+      }
 
-                    function addCheckbox(property) {
-                        const cell = document.createElement('td');
-                        const input = document.createElement('input');
-                        input.type = 'checkbox';
-                        input.checked = Boolean(item[property]);
-                        input.setAttribute('aria-label', `${property} ${item.name ?? index}`);
-                        input.addEventListener('change', () => {
-                            item[property] = input.checked;
-                        });
-                        cell.append(input);
-                        row.append(cell);
-                    }
+      function addCheckbox(property) {
+        const cell = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = Boolean(item[property]);
+        input.setAttribute('aria-label', `${property} ${item.name ?? index}`);
+        input.addEventListener('change', () => {
+          item[property] = input.checked;
+        });
+        cell.append(input);
+        row.append(cell);
+      }
 
-                    addCheckbox('read');
-                    addText(item.idx);
-                    addText(item.name);
+      addCheckbox('read');
+      addText(item.idx);
+      addText(item.name);
 
-                    if (entry.type === 'goose') {
-                        addCheckbox('inv');
-                        addCheckbox('trig');
-                    } else {
-                        addText(item.un);
-                        const cell = document.createElement('td');
-                        const input = document.createElement('input');
-                        input.type = 'number';
-                        input.step = 'any';
-                        input.value = String(item.scale ?? 1);
-                        input.setAttribute('aria-label', `scale ${item.name}`);
-                        input.addEventListener('change', () => {
-                            const value = Number(input.value);
-                            if (input.value.trim() !== '' && Number.isFinite(value)) {
-                                item.scale = value;
-                                input.setCustomValidity('');
-                            } else {
-                                input.setCustomValidity('Informe um número válido');
-                                input.reportValidity();
-                                input.value = String(item.scale ?? 1);
-                            }
-                        });
-                        cell.append(input);
-                        row.append(cell);
-                    }
-                    $('itemBody').append(row);
-                });
-            }
+      if (entry.type === 'goose') {
+        addCheckbox('inv');
+        addCheckbox('trig');
+      } else {
+        addText(item.un);
+        const cell = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        input.value = String(item.scale ?? 1);
+        input.setAttribute('aria-label', `scale ${item.name}`);
+        input.addEventListener('change', () => {
+          const value = Number(input.value);
+          if (input.value.trim() !== '' && Number.isFinite(value)) {
+            item.scale = value;
+            input.setCustomValidity('');
+          } else {
+            input.setCustomValidity('Informe um número válido');
+            input.reportValidity();
+            input.value = String(item.scale ?? 1);
+          }
+        });
+        cell.append(input);
+        row.append(cell);
+      }
+      $('itemBody').append(row);
+    });
+  }
 
-            // Preserva o formato por IED e remove apenas mensagens/itens não escolhidos.
-            function buildOutput() {
-                return source.map((ied, i) => {
-                    const copy = clone(ied);
-                    for (const type of ['goose', 'sv']) {
-                        copy[type] = (ied[type] ?? []).flatMap((message, j) => {
-                            const chosen = selected.get(key(i, type, j));
-                            if (!chosen) return [];
+  // Preserva o formato por IED e remove apenas mensagens/itens não escolhidos.
+  function buildOutput() {
+    return source.map((ied, i) => {
+      const copy = clone(ied);
+      for (const type of ['goose', 'sv']) {
+        copy[type] = (ied[type] ?? []).flatMap((message, j) => {
+          const chosen = selected.get(key(i, type, j));
+          if (!chosen) return [];
 
-                            const result = clone(chosen);
-                            result.data_set = result.data_set ?? { items: [] };
-                            result.data_set.items = (result.data_set.items ?? [])
-                                .filter(item => item.read)
-                                .map(item => {
-                                    const outputItem = { ...item };
-                                    delete outputItem.read;
-                                    return outputItem;
-                                });
-                            return [result];
-                        });
-                    }
-                    return copy;
-                }).filter(ied => ied.goose.length || ied.sv.length);
-            }
-
-            function exportFile() {
-                if (!selected.size) {
-                    notice('Selecione pelo menos uma mensagem antes de exportar.', true);
-                    return;
-                }
-
-                const blob = new Blob([JSON.stringify(buildOutput(), null, 2)], {
-                    type: 'application/json'
-                });
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = 'iec61850_selecionadas.json';
-                document.body.append(link);
-                link.click();
-                link.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-                notice('JSON exportado. Itens desmarcados foram excluídos dos datasets.');
-            }
-
-            function load(text) {
-                try {
-                    const data = JSON.parse(text);
-                    const catalog = normalize(data);
-                    source = data;
-                    entries = catalog;
-                    selected.clear();
-                    $('filter').value = '';
-                    refresh();
-                    showTab('available');
-                    notice(`Arquivo carregado: ${data.length} IED(s), ${catalog.length} mensagens.`);
-                } catch (error) {
-                    notice(`Erro ao carregar JSON: ${error.message}`, true);
-                }
-            }
-
-            // Eventos da interface.
-            $('file').addEventListener('change', async event => {
-                const file = event.target.files[0];
-                if (file) load(await file.text());
+          const result = clone(chosen);
+          result.data_set = result.data_set ?? { items: [] };
+          result.data_set.items = (result.data_set.items ?? [])
+            .filter(item => item.read)
+            .map(item => {
+              const outputItem = { ...item };
+              delete outputItem.read;
+              return outputItem;
             });
+          return [result];
+        });
+      }
+      return copy;
+    }).filter(ied => ied.goose.length || ied.sv.length);
+  }
 
-            $('sample').addEventListener('click', async () => {
-                try {
-                    const response = await fetch('./nova_ponte_simpl.json');
-                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    load(await response.text());
-                } catch (error) {
-                    notice(`Não foi possível carregar automaticamente. Use “Abrir JSON”. ${error.message}`, true);
-                }
-            });
+  function exportFile() {
+    if (!selected.size) {
+      notice('Selecione pelo menos uma mensagem antes de exportar.', true);
+      return;
+    }
 
-            $('export').addEventListener('click', exportFile);
-            $('filter').addEventListener('input', refresh);
-            $('add').addEventListener('click', addMessages);
-            $('remove').addEventListener('click', removeMessages);
-            $('all').addEventListener('click', () => {
-                availableGrid?.select(...availableGrid.records.map(record => record.recid));
-            });
-            $('none').addEventListener('click', () => availableGrid?.selectNone());
+    const blob = new Blob([JSON.stringify(buildOutput(), null, 2)], {
+      type: 'application/json'
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'iec61850_selecionadas.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notice('JSON exportado. Itens desmarcados foram excluídos dos datasets.');
+  }
 
-            $('configure').addEventListener('click', () => {
-                const ids = [...checked(selectedGrid)];
-                if (ids.length) {
-                    const entry = entries.find(item => item.recid === ids[0]);
-                    if (entry) currentKey = entry.key;
-                }
-                refreshSelector();
-                showTab('items');
-            });
+  
+  function read_scl(dat_c) {
+    //if(scl_obj.file.size < 112) throw new Error('Fail'); // 7 rows of 16 bytes - error
+    
+    //const dat_c = await readFileAsText(scl_obj.file);
+    const xml_doc = xml_parser.parseFromString(dat_c, "application/xml");
+    
+    const main = xml_doc.getElementsByTagName("SCL");
+    if(main.length <= 0) throw new Error('Fail'); // 7 rows of 16 bytes - error
+    
+    const header = main[0].getElementsByTagName("Header");
+    const subs = main[0].getElementsByTagName("Substation");
+    const com = main[0].getElementsByTagName("Communication");
+    const ieds_xml = main[0].getElementsByTagName("IED");
+    const templ = main[0].getElementsByTagName("DataTypeTemplates");
+    
+    //console.log(header.length);
+    //console.log(subs.length);
+    //console.log(com.length);
+    //console.log(ieds_xml.length);
+    //console.log(templ.length);
+    
+    if (ieds_xml.length < 1) return;
+    
+    if (com.length < 1) return;
+    const nets = com[0].getElementsByTagName("SubNetwork");
+    if (nets.length < 1) return;
+    
+    caps = [];
+    for(const net of nets){
+    const net_name = net.getAttribute('name');
+    const cap_objs = net.getElementsByTagName("ConnectedAP");
+    for (cap_obj of cap_objs) {
+      caps.push({net: net_name, obj: cap_obj});
+    }
+    }
+    if (caps.length < 1) return;
+    
+    const ieds = [];
+    /*
+    let channels = [];
+    let channels_A = 0;
+    let channels_D = 0;*/
+    
+    for (const ied of ieds_xml){
+    curr_ied = {};
+    curr_ied.obj = ied;
+    curr_ied.name = ied.getAttribute('name');
+    curr_ied.desc = ied.getAttribute('desc');
+    curr_ied.typ = ied.getAttribute('type');
+    curr_ied.man = ied.getAttribute('manufacturer');
+    
+    const svcs = ied.getElementsByTagName("SampledValueControl");
+    const gses = ied.getElementsByTagName("GSEControl");
+    const dsets = ied.getElementsByTagName("DataSet");
+    
+    const sv = [];
+    const goose = [];
+    const gse_cbs = [];
+    const sv_cbs = [];
+    
+    for (const cap of caps){
+      if (cap.obj.getAttribute('iedName') === curr_ied.name) {
+      let cbs = cap.obj.getElementsByTagName('GSE');
+      for (const cb of cbs){
+        gse_cbs.push({net: cap.net, obj: cb});
+      }
+      cbs = cap.obj.getElementsByTagName('SMV');
+      for (const cb of cbs){
+        sv_cbs.push({net: cap.net, obj: cb});
+      }
+      }
+    }
+    
+    //console.log(sv_cbs.length, gse_cbs.length);
+    
+    for (const svc of svcs){
+      const name = svc.getAttribute('name');
+      const dset_name = svc.getAttribute('datSet');
+      let dset_obj;
+      let mac = '01-0C-CD-04-00-00';
+      let vlan = '000';
+      let pri = '5';
+      let appid = '0000';
+      let net = '';
+      
+      const dset = [];
+      
+      for (const ds of dsets){
+      if (ds.getAttribute('name') === dset_name) {
+        const fcdas = ds.getElementsByTagName('FCDA');
+        let i = 0;
+        for (const fcda of fcdas) {
+        const ld = fcda.getAttribute('ldInst');
+        const pre = fcda.getAttribute('prefix');
+        const ln = fcda.getAttribute('lnClass');
+        const inst = fcda.getAttribute('lnInst');
+        const do_nam = fcda.getAttribute('doName');
+        const da_nam = fcda.getAttribute('daName');
+        
+        if (da_nam === "instMag.i"){
+          let entry = '';
+          //entry = entry + curr_ied.name;
+          //entry = entry + '.' + ld;
+          entry = entry + ld;
+          entry = entry + '.' + pre;
+          entry = entry + '.' + ln;
+          entry = entry + '.' + inst;
+          entry = entry + '.' + do_nam;
+          
+          let scale = 1;
+          let un = '';
+          
+          if (do_nam === "AmpSv") {
+          scale = 0.001;
+          un = 'A';
+          }
+          else if (do_nam === "VolSv") {
+          scale = 0.01;
+          un = 'V';
+          }
+          dset.push({idx: Math.trunc(i/2),
+          name: entry, un: un, scale: scale});
+          //console.log (entry);
+        }
+        i++;
+        }
+        
+        dset_obj = ds;
+        break;
+      }
+      }
+      
+      for (const cb of sv_cbs){
+      if (cb.obj.getAttribute('cbName') === name){
+        const addr = cb.obj.getElementsByTagName('Address');
+        net = cb.net;
+        if(addr.length > 0) {
+        const params = addr[0].getElementsByTagName('P');
+        for (const p of params){
+          if (p.getAttribute('type') === 'MAC-Address') {
+          mac = p.textContent;
+          }
+          if (p.getAttribute('type') === 'VLAN-ID') {
+          vlan = p.textContent;
+          }
+          if (p.getAttribute('type') === 'VLAN-PRIORITY') {
+          pri = p.textContent;
+          }
+          if (p.getAttribute('type') === 'APPID') {
+          appid = p.textContent;
+          }
+        }
+        }
+        break;
+      }
+      }
+      
+      
+      /*
+      channels_A++;
+      channels.push({type: 'A', id: curr_ied.name,
+      un: 'SV', c: name, ph: dset_name, data: dset_obj});*/
+      sv.push({name: name, 
+      mac: mac, vlan: vlan, pri: pri, appid: appid, net: net,
+      data_set: {name: dset_name, items: dset, obj: dset_obj}});
+    }
+    for (const gse of gses){
+      
+      const name = gse.getAttribute('name');
+      const dset_name = gse.getAttribute('datSet');
+      let dset_obj;
+      let mac = '01-0C-CD-01-00-00';
+      let vlan = '000';
+      let pri = '4';
+      let appid = '0000';
+      let net = '';
+      
+      const dset = [];
+      
+      for (const ds of dsets){
+      if (ds.getAttribute('name') === dset_name) {
+        const fcdas = ds.getElementsByTagName('FCDA');
+        let i = 0;
+        for (const fcda of fcdas) {
+        const ld = fcda.getAttribute('ldInst');
+        const pre = fcda.getAttribute('prefix');
+        const ln = fcda.getAttribute('lnClass');
+        const inst = fcda.getAttribute('lnInst');
+        const do_nam = fcda.getAttribute('doName');
+        const da_nam = fcda.getAttribute('daName');
+        
+        if (da_nam === "stVal" | da_nam === "general" | da_nam === "neut" | 
+          da_nam === "phsA" | da_nam === "phsB" | da_nam === "phsC"){
+          let entry = '';
+          //entry = entry + curr_ied.name;
+          //entry = entry + '.' + ld;
+          entry = entry + ld;
+          entry = entry + '.' + pre;
+          entry = entry + '.' + ln;
+          entry = entry + '.' + inst;
+          entry = entry + '.' + do_nam;
+          entry = entry + '.' + da_nam;
+          
+          let scale = 1;
+          let un = '';
+          
+          
+          dset.push({idx: Math.trunc(i/2),
+          name: entry});
+          //console.log (entry);
+        }
+        i++;
+        }
+        
+        
+        dset_obj = ds;
+        break;
+      }
+      }
+      
+      for (const cb of gse_cbs){
+      if (cb.obj.getAttribute('cbName') === name){
+        const addr = cb.obj.getElementsByTagName('Address');
+        net = cb.net;
+        if(addr.length > 0) {
+        const params = addr[0].getElementsByTagName('P');
+        for (const p of params){
+          if (p.getAttribute('type') === 'MAC-Address') {
+          mac = p.textContent;
+          }
+          if (p.getAttribute('type') === 'VLAN-ID') {
+          vlan = p.textContent;
+          }
+          if (p.getAttribute('type') === 'VLAN-PRIORITY') {
+          pri = p.textContent;
+          }
+          if (p.getAttribute('type') === 'APPID') {
+          appid = p.textContent;
+          }
+        }
+        }
+        break;
+      }
+      }
+      
+      /*channels_D++;
+      channels.push({type: 'D', id: curr_ied.name,
+      un: 'GSE', c: name, ph: dset_name, data: dset_obj});*/
+      goose.push({name: name, 
+      mac: mac, vlan: vlan, pri: pri, appid: appid, net: net,
+      data_set: {name: dset_name, items: dset, obj: dset_obj}});
+    }
+    
+    curr_ied.sv = sv;
+    curr_ied.goose = goose;
+    
+    ieds.push(curr_ied);
+    }
+    
+    
+    /*
+    scl_obj.channels = channels;
+    scl_obj.channels_A = channels_A;
+    scl_obj.channels_D = channels_D;
+    scl_obj.xml = xml_doc;
+    
+    
+    if (header.length > 0) scl_obj.header = header[0];
+    if (subs.length > 0) scl_obj.subs = subs[0];
+    if (com.length > 0) scl_obj.com = com[0];
+    if (templ.length > 0) scl_obj.templ = templ[0];
+    scl_obj.ieds = ieds;
+    
+    return scl_obj;
+    */
+    return ieds
+  }
+    
 
-            $('messageSelect').addEventListener('change', renderItems);
-            $('enableAll').addEventListener('click', () => {
-                const message = selected.get(currentKey);
-                if (message) {
-                    message.data_set.items.forEach(item => { item.read = true; });
-                    renderItems();
-                }
-            });
-            $('disableAll').addEventListener('click', () => {
-                const message = selected.get(currentKey);
-                if (message) {
-                    message.data_set.items.forEach(item => { item.read = false; });
-                    renderItems();
-                }
-            });
-            $('back').addEventListener('click', () => showTab('selected'));
-            document.querySelectorAll('[data-tab]').forEach(button => {
-                button.addEventListener('click', () => showTab(button.dataset.tab));
-            });
+  
+  
+  function load(text) {
+    try {
+      //const data = JSON.parse(text);
+      const data = read_scl(text);
+      
+      const catalog = normalize(data);
+      source = data;
+      entries = catalog;
+      selected.clear();
+      $('filter').value = '';
+      refresh();
+      showTab('available');
+      notice(`Arquivo carregado: ${data.length} IED(s), ${catalog.length} mensagens.`);
+    } catch (error) {
+      notice(`Erro ao carregar JSON: ${error.message}`, true);
+    }
+  }
 
-            initGrids();
-        })();
-    </script>
+  // Eventos da interface.
+  $('file').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    if (file) load(await file.text());
+  });
+  /*
+  $('sample').addEventListener('click', async () => {
+    try {
+      const response = await fetch('./nova_ponte_simpl.json');
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      load(await response.text());
+    } catch (error) {
+      notice(`Não foi possível carregar automaticamente. Use “Abrir JSON”. ${error.message}`, true);
+    }
+  });
+  */
+  $('export').addEventListener('click', exportFile);
+  $('filter').addEventListener('input', refresh);
+  $('add').addEventListener('click', addMessages);
+  $('remove').addEventListener('click', removeMessages);
+  $('all').addEventListener('click', () => {
+    availableGrid?.select(...availableGrid.records.map(record => record.recid));
+  });
+  $('none').addEventListener('click', () => availableGrid?.selectNone());
+
+  $('configure').addEventListener('click', () => {
+    const ids = [...checked(selectedGrid)];
+    if (ids.length) {
+      const entry = entries.find(item => item.recid === ids[0]);
+      if (entry) currentKey = entry.key;
+    }
+    refreshSelector();
+    showTab('items');
+  });
+
+  $('messageSelect').addEventListener('change', renderItems);
+  $('enableAll').addEventListener('click', () => {
+    const message = selected.get(currentKey);
+    if (message) {
+      message.data_set.items.forEach(item => { item.read = true; });
+      renderItems();
+    }
+  });
+  $('disableAll').addEventListener('click', () => {
+    const message = selected.get(currentKey);
+    if (message) {
+      message.data_set.items.forEach(item => { item.read = false; });
+      renderItems();
+    }
+  });
+  $('back').addEventListener('click', () => showTab('selected'));
+  document.querySelectorAll('[data-tab]').forEach(button => {
+    button.addEventListener('click', () => showTab(button.dataset.tab));
+  });
+
+  initGrids();
+    
+  </script>
 </body>
 </html>
